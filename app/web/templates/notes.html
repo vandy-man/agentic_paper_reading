@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}我的笔记 - Agentic Paper Reading{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+  <div class="flex items-baseline gap-3">
+    <h1 class="text-2xl font-bold">📝 我的笔记</h1>
+    <span class="text-sm text-slate-500">
+      {% if tag %}标签「{{ tag }}」{{ notes|length }} 条{% else %}共 {{ notes|length }} 条{% endif %}
+      {% if untagged and not suggestion_count %} · {{ untagged }} 条未打标{% endif %}
+    </span>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {% if suggestion_count %}
+    <button id="notes-apply-sugg" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700">✔ 入库选中的 AI 标签</button>
+    <button id="notes-discard-sugg" class="border border-slate-200 text-slate-500 px-3 py-2 rounded-lg text-sm hover:bg-slate-50" title="丢弃全部 AI 建议">✕ 放弃建议</button>
+    {% endif %}
+    <button id="notes-tag-btn" data-untagged="{{ untagged }}"
+            class="bg-brand-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-700">
+      🤖 AI 建议标签{% if untagged %}（{{ untagged }} 条待处理）{% endif %}
+    </button>
+  </div>
+</div>
+
+<div class="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-2 mb-4">
+  <label class="flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
+    <input type="checkbox" id="notes-check-all" class="w-4 h-4 accent-indigo-600">全选
+  </label>
+  <span class="text-xs text-slate-400">已选 <span id="notes-check-count">0</span> 条</span>
+  <input id="notes-manual-tag" maxlength="12" placeholder="输入标签，加到选中笔记（≤12字）"
+         class="flex-1 min-w-[200px] max-w-xs border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+  <button id="notes-manual-apply" class="border border-brand-200 text-brand-600 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-brand-50 disabled:opacity-40 disabled:cursor-not-allowed" disabled>🏷️ 给选中打标</button>
+</div>
+
+{% if tags %}
+<div class="flex flex-wrap gap-1.5 mb-4">
+  <a href="{{ base }}/notes"
+     class="text-xs px-2.5 py-1 rounded-full border {{ 'bg-slate-800 text-white border-slate-800' if not tag else 'border-slate-200 text-slate-600 hover:bg-slate-50' }}">全部</a>
+  {% for t, cnt in tags %}
+  <a href="{{ base }}/notes?tag={{ t|urlencode }}"
+     class="text-xs px-2.5 py-1 rounded-full border {{ 'bg-slate-800 text-white border-slate-800' if t == tag else 'border-slate-200 text-slate-600 hover:bg-slate-50' }}">{{ t }} <span class="opacity-60">{{ cnt }}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if not notes %}
+<div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500">
+  {% if tag %}该标签下还没有笔记。{% else %}还没有笔记。在 AI 陪读中点 ✍️ 写下你的读后感悟，或划选文字点「📝 记笔记」收藏金句。{% endif %}
+</div>
+{% endif %}
+
+<div class="space-y-3">
+  {% for n in notes %}
+  <div class="note-card relative rounded-xl border hover:shadow-md transition p-4 pr-20 pl-11 {{ 'border-amber-200 bg-amber-50/50' if n.kind == 'manual' else 'bg-white border-slate-200' }}">
+    <input type="checkbox" class="note-check absolute left-3 top-4 w-4 h-4 accent-indigo-600" data-id="{{ n.id }}">
+    {% if n.kind == 'manual' %}<span class="absolute left-3 bottom-3 text-xs" title="我写的笔记">✍️</span>{% endif %}
+    <div class="note-content text-[15px] leading-relaxed whitespace-pre-wrap">{{ n.content }}</div>
+    {% if n.suggested %}
+    <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+      <span class="text-amber-600">AI 建议（点击切换是否入库）：</span>
+      {% for t in n.suggested %}
+      <button class="sugg-chip is-on" data-id="{{ n.id }}" data-tag="{{ t }}">{{ t }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="flex flex-wrap items-center gap-1.5 gap-x-2 gap-y-1 text-xs text-slate-500 mt-2 border-t border-slate-100 pt-2">
+      {% for t in n.tags_list %}
+      <a href="{{ base }}/notes?tag={{ t|urlencode }}"
+         class="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-100 hover:bg-brand-100">{{ t }}</a>
+      {% endfor %}
+      {% if n.paper_id %}
+      <a href="{{ base }}/library?paper={{ n.paper_id }}" title="在文献库中查看这篇论文"
+         class="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200">📄 {{ n.paper_title_zh or n.paper_title or '文章' }}</a>
+      {% else %}
+      <span class="text-slate-400">已删除的论文</span>
+      {% endif %}
+      <span>{{ n.created_at }}</span>
+    </div>
+    {% if n.kind == 'manual' %}
+    <button data-note-edit="{{ n.id }}" data-paper-id="{{ n.paper_id or '' }}" data-title="{{ n.paper_title_zh or n.paper_title or '' }}" title="编辑笔记" aria-label="编辑笔记"
+            class="absolute top-2.5 right-10 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-amber-600 hover:bg-amber-50">✏️</button>
+    {% endif %}
+    <button data-note-del="{{ n.id }}" title="删除笔记" aria-label="删除笔记"
+            class="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50">🗑️</button>
+  </div>
+  {% endfor %}
+</div>
+
+{% include "_read_panel.html" %}
+{% endblock %}

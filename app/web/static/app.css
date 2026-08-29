@@ -1,0 +1,63 @@
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details[open] > summary .fold-icon { transform: rotate(90deg); }
+.fold-icon { transition: transform .15s; display: inline-block; }
+
+.mark-btn { transition: all .15s; }
+.mark-btn:active { transform: scale(.92); }
+
+.bar-chart { display: flex; align-items: flex-end; gap: 2px; height: 56px; }
+.bar-chart .bar { flex: 1; min-width: 4px; background: #c7d2fe; border-radius: 2px 2px 0 0; position: relative; }
+.bar-chart .bar.today { background: #6366f1; }
+.bar-chart .bar:hover { background: #4f46e5; }
+.bar-chart .bar.has-tip:hover::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  background: #1e293b; color: white; font-size: 11px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; z-index: 10;
+}
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+mark { background: #fde68a; padding: 0 1px; border-radius: 2px; }
+
+.mermaid-box svg { max-width: 100%; height: auto; }
+
+.sugg-chip {
+  font-size: 12px; padding: 2px 10px; border-radius: 9999px;
+  border: 1px solid #f59e0b; background: #fef3c7; color: #92400e;
+  cursor: pointer; transition: all .12s;
+}
+.sugg-chip:hover { filter: brightness(0.97); }
+
+.think-box {
+  border: 1px dashed #e2e8f0; background: #f8fafc; border-radius: 0.5rem;
+  padding: 4px 10px; font-size: 12px;
+}
+.think-box summary { cursor: pointer; color: #94a3b8; user-select: none; }
+.think-box[open] summary { margin-bottom: 4px; }
+/* 面板内滚动到边界后不再链动背后的页面 */
+#read-messages, #read-cmds { overscroll-behavior: contain; }
+.think-box.is-waiting summary { animation: thinkPulse 1.2s ease-in-out infinite; }
+#read-think-toggle.off, #read-pdf-toggle.off { opacity: .35; filter: grayscale(1); }
+@keyframes thinkPulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+.sugg-chip:not(.is-on) {
+  border-style: dashed; border-color: #e2e8f0; background: white;
+  color: #cbd5e1; text-decoration: line-through;
+}
+
+/* ---- 陪读会话导出 PDF：打印视图 ---- */
+#print-root { display: none; }
+
+@media print {
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block !important; font-size: 12px; color: #0f172a; }
+  #print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print-root .print-head { border-bottom: 2px solid #4f46e5; padding-bottom: 8px; margin-bottom: 14px; }
+  #print-root .print-head h1 { font-size: 17px; font-weight: 700; margin: 0; color: #1e293b; }
+  #print-root .print-meta { font-size: 11px; color: #64748b; margin-top: 4px; }
+  #print-root .mermaid-box { overflow: visible !important; }
+  #print-root .mermaid-box svg { max-width: 100% !important; height: auto !important; }
+  #print-root > div > * { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; }
+  #print-root code { background: #e2e8f0; }
+}

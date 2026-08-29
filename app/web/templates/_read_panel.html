@@ -1,0 +1,78 @@
+<div id="read-panel" class="fixed inset-0 z-50 hidden">
+  <div class="absolute inset-0 bg-black/30" data-read-close></div>
+  <div class="absolute inset-0 bg-white flex flex-col">
+    <div class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 px-4 h-14 border-b border-slate-200 shrink-0">
+      <div class="font-bold text-sm truncate flex-1 min-w-0" id="read-title">💬 AI 陪读</div>
+      <a id="read-research" href="#" class="hidden shrink-0 text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-600 border border-amber-200 hover:bg-amber-100"></a>
+      <select id="read-sessions" class="hidden text-xs border border-slate-200 rounded-lg px-2 py-1 max-w-[200px] text-slate-600 bg-white truncate"></select>
+      <button id="read-note-btn" title="写笔记：记录我对这篇论文的感悟" class="shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-sm leading-none hover:bg-slate-50" style="font-family:apple-system,sans-serif">✍️</button>
+      <button id="read-think-toggle" title="隐藏思考过程" class="shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-sm leading-none hover:bg-slate-50" style="font-family:apple-system,sans-serif">💭</button>
+      <button id="read-pdf-toggle" title="原文 PDF 分屏对照" class="hidden shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-sm leading-none hover:bg-slate-50" style="font-family:apple-system,sans-serif">📄</button>
+      <button id="read-del-session" title="删除当前会话" class="hidden shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-500 hover:border-rose-200 text-sm leading-none">🗑️</button>
+      <button id="read-export" title="导出会话为 PDF" class="shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 text-sm leading-none">📤</button>
+      <button id="read-new" title="新建会话" class="shrink-0 w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 text-lg leading-none">＋</button>
+      <button data-read-close class="shrink-0 text-slate-400 hover:text-slate-600 text-xl leading-none px-2">×</button>
+    </div>
+    <div id="read-split" class="flex-1 flex min-h-0">
+      <div id="read-chat-side" class="flex-1 flex flex-col min-w-0">
+        <div id="read-messages" class="flex-1 overflow-y-auto p-4 space-y-3 text-[15px] w-full max-w-4xl mx-auto"></div>
+        <div class="border-t border-slate-200 shrink-0">
+          <div id="read-quick" class="px-3 pt-2.5 flex flex-wrap gap-1.5 w-full max-w-4xl mx-auto"></div>
+          <div class="p-3 flex gap-2 relative w-full max-w-4xl mx-auto">
+            <div id="read-cmds" class="hidden absolute bottom-full left-3 right-3 mb-1 bg-white border border-slate-200 rounded-xl shadow-lg py-1 max-h-56 overflow-auto z-10"></div>
+            <textarea id="read-input" rows="1" class="flex-1 border border-slate-300 rounded-lg px-3 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-500/40 resize-none max-h-32 overflow-y-auto"
+                   placeholder="问点什么，或输入 /调研 你的问题 发起外部调研（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button id="read-send" class="bg-brand-600 text-white rounded-lg px-5 text-[15px] hover:bg-brand-700">发送</button>
+          </div>
+        </div>
+      </div>
+      <div id="read-divider" class="hidden shrink-0 w-1.5 cursor-col-resize bg-slate-200 hover:bg-brand-400" title="拖拽调节宽度"></div>
+      <div id="read-pdf-side" class="hidden flex-col min-w-0 bg-slate-50 relative" style="flex: 0 0 55%">
+        <div class="flex items-center gap-2 px-3 h-9 border-b border-slate-200 shrink-0 text-xs text-slate-400 bg-white">
+          <span class="truncate flex-1 min-w-0">📄 原文 PDF</span>
+          <span id="read-pdf-nav" class="hidden shrink-0 items-center gap-1">
+            <button id="read-pdf-prev" class="w-5 h-5 rounded hover:bg-slate-100 text-slate-500 leading-none" title="上一处">‹</button>
+            <span id="read-pdf-pos" class="tabular-nums">1/1</span>
+            <button id="read-pdf-next" class="w-5 h-5 rounded hover:bg-slate-100 text-slate-500 leading-none" title="下一处">›</button>
+          </span>
+          <span id="read-pdf-status" class="shrink-0"></span>
+          <a id="read-pdf-link" href="#" target="_blank" class="shrink-0 w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 hover:text-brand-600" title="新标签页打开">↗</a>
+          <button id="read-pdf-close" class="shrink-0 w-6 h-6 flex items-center justify-center rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100" title="关闭 PDF 分屏">✕</button>
+        </div>
+        <!-- 官方 pdf.js viewer 硬性要求容器 position:absolute -->
+        <div id="read-pdf-view" class="absolute left-0 right-0 top-9 bottom-0 bg-slate-200/70 overflow-y-auto p-3" style="overscroll-behavior: contain;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="sel-actions" class="hidden fixed z-[60] flex items-center gap-1">
+  <button id="sel-locate" class="hidden text-xs bg-slate-800 text-white rounded-full px-3 py-1.5 shadow-lg hover:bg-brand-600">📄 原文定位</button>
+  <button id="sel-research" class="text-xs bg-slate-800 text-white rounded-full px-3 py-1.5 shadow-lg hover:bg-brand-600">🔍 调研这段</button>
+  <button id="sel-note" class="text-xs bg-slate-800 text-white rounded-full px-3 py-1.5 shadow-lg hover:bg-amber-500">📝 记笔记</button>
+</div>
+<div id="read-toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] bg-slate-800 text-white text-sm rounded-full px-4 py-2 shadow-lg"></div>
+
+<div id="note-editor" class="hidden fixed inset-0 z-[65] bg-black/30 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col">
+    <div class="flex items-center gap-2 px-5 pt-4 pb-2">
+      <span class="text-lg">✍️</span>
+      <div class="flex-1 min-w-0">
+        <div class="font-bold text-sm">我的笔记</div>
+        <div id="note-editor-paper" class="text-xs text-slate-400 truncate"></div>
+      </div>
+      <button id="note-editor-close" class="text-slate-400 hover:text-slate-600 text-xl leading-none px-2">×</button>
+    </div>
+    <textarea id="note-editor-text" rows="14" placeholder="写下你读这篇论文的感悟、启发、想法…（支持换行，保存后可在「笔记」页查看，也会参与 AI 标签建议）"
+           class="mx-5 flex-1 min-h-[240px] border border-slate-200 rounded-xl px-4 py-3 text-[15px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400/50 resize-none"></textarea>
+    <div class="flex items-center justify-between gap-3 px-5 py-3">
+      <span id="note-editor-count" class="text-xs text-slate-400 tabular-nums">0 字</span>
+      <div class="flex gap-2">
+        <button id="note-editor-cancel" class="border border-slate-200 text-slate-500 rounded-lg px-4 py-1.5 text-sm hover:bg-slate-50">取消</button>
+        <button id="note-editor-save" class="bg-amber-500 text-white rounded-lg px-5 py-1.5 text-sm font-medium hover:bg-amber-600">保存笔记</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="{{ base }}/static/vendor/mermaid.min.js?v=1"></script>
+<script>if (window.mermaid) mermaid.initialize({ startOnLoad: false });</script><!-- 关掉自动扫描，全部由 drawMermaid 手动渲染 -->

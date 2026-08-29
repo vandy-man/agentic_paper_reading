@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rating_stars, paper_card %}
+{% block title %}文献库 · Paper Reading{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+  <h1 class="text-2xl font-bold">我的文献库 <span class="text-sm font-normal text-slate-400">共 {{ total }} 篇{% if pages > 1 %} · 第 {{ page }}/{{ pages }} 页{% endif %}</span></h1>
+  <div class="flex items-center gap-1 text-sm">
+    <a href="{{ tab_urls.all }}" class="px-3 py-1.5 rounded-lg font-medium {{ 'bg-brand-600 text-white' if filter == 'all' else 'text-slate-600 hover:bg-white' }}">全部</a>
+    <a href="{{ tab_urls.bookmarked }}" class="px-3 py-1.5 rounded-lg font-medium {{ 'bg-brand-600 text-white' if filter == 'bookmarked' else 'text-slate-600 hover:bg-white' }}">已收藏</a>
+    <a href="{{ tab_urls.rated }}" class="px-3 py-1.5 rounded-lg font-medium {{ 'bg-brand-600 text-white' if filter == 'rated' else 'text-slate-600 hover:bg-white' }}">已评级</a>
+    {% if filter == 'trash' and papers %}
+    <button data-empty-trash data-count="{{ total }}" class="ml-2 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium">清空回收站（{{ total }} 篇）</button>
+    {% endif %}
+  </div>
+</div>
+
+{% if subs and filter != 'trash' %}
+<div class="bg-white border border-slate-200 rounded-xl px-4 py-3 mb-5 flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs">
+  <div class="flex flex-wrap items-center gap-1">
+    <span class="text-slate-400 mr-1">星级</span>
+    <a href="{{ rating_clear_url }}" class="px-2.5 py-1 rounded-md font-medium {{ 'bg-slate-700 text-white' if not rating else 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">全部</a>
+    {% for r in range(1, 6) %}
+    <a href="{{ rating_urls[r] }}" class="px-2 py-1 rounded-md {{ 'bg-amber-500 text-white' if rating == r else 'bg-slate-100 text-amber-500 hover:bg-amber-100' }}">{{ '★' * r }}</a>
+    {% endfor %}
+  </div>
+  <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+    {% if tags %}
+    <select data-goto class="border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600 max-w-[240px]">
+      <option value="{{ tag_clear_url }}" {{ 'selected' if not tag }}>全部标签</option>
+      {% for name, n in tags %}
+      <option value="{{ tag_urls[name] }}" {{ 'selected' if name == tag }}>🔍 {{ name }}（{{ n }}）</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <select data-goto class="border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600 max-w-[220px]">
+      <option value="{{ sub_clear_url }}" {{ 'selected' if not sub }}>全部订阅</option>
+      {% for sid, sname in subs %}
+      <option value="{{ sub_urls[sid] }}" {{ 'selected' if sub == sid }}>{{ sname }}</option>
+      {% endfor %}
+    </select>
+    <select data-goto class="border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600">
+      <option value="{{ sort_urls.rating }}" {{ 'selected' if sort == 'rating' }}>按评级排序</option>
+      <option value="{{ sort_urls.marked }}" {{ 'selected' if sort == 'marked' }}>按标记时间排序</option>
+      <option value="{{ sort_urls.published }}" {{ 'selected' if sort == 'published' }}>按发表时间排序</option>
+    </select>
+  </div>
+</div>
+{% endif %}
+
+{% if not papers %}
+<div class="bg-white border border-slate-200 rounded-xl p-12 text-center">
+  <div class="text-5xl mb-4">📚</div>
+  {% if filter == 'trash' %}
+  <p class="text-slate-500 mb-1">回收站是空的</p>
+  <p class="text-sm text-slate-400">论文卡片上的 🗑️ 会把不想要的论文移到这里，可随时恢复或永久删除</p>
+  {% elif filter != 'all' or rating or sub or tag %}
+  <p class="text-slate-500 mb-1">没有符合当前筛选的论文</p>
+  <p class="text-sm text-slate-400">试试放宽星级、标签或订阅条件</p>
+  {% else %}
+  <p class="text-slate-500 mb-1">这里还空空的</p>
+  <p class="text-sm text-slate-400">订阅运行后抓取到的所有论文都会自动进入这里</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if focus_paper %}
+<div class="flex flex-wrap items-center justify-between gap-2 bg-brand-50 border border-brand-100 rounded-xl px-4 py-2.5 mb-4">
+  <span class="text-sm text-brand-700">🎯 单篇定位：只显示这一篇论文</span>
+  <a href="{{ base }}/library" class="text-xs px-3 py-1 rounded-full border border-brand-200 text-brand-600 hover:bg-brand-100">← 返回完整文献库</a>
+</div>
+{% endif %}
+
+<div class="space-y-3">
+  {% for p in papers %}
+  {% if filter == 'trash' %}
+  <article class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+    <div class="font-semibold text-sm leading-snug">{{ p.title_zh or p.title }}</div>
+    {% if p.title_zh %}<div class="text-xs text-slate-400 mt-0.5">{{ p.title }}</div>{% endif %}
+    {% if p.summary_zh %}<div class="text-xs text-slate-500 mt-2 leading-relaxed">{{ p.summary_zh }}</div>{% endif %}
+    <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
+      {% if p.direction_name %}<span class="px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-medium">{{ p.direction_name }}</span>{% endif %}
+      {% for t in p.tags_list %}<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">🔍 {{ t }}</span>{% endfor %}
+      <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ p.published_day or '未知日期' }}</span>
+    </div>
+    <div class="mt-3 pt-3 border-t border-slate-100">
+      <button data-trash="{{ p.id }}" data-mode="restore" class="text-xs px-2.5 py-1 rounded border border-emerald-200 text-emerald-600 hover:bg-emerald-50">↩ 恢复</button>
+    </div>
+  </article>
+  {% else %}
+  {{ paper_card(p) }}
+  {% endif %}
+  {% endfor %}
+</div>
+
+{% if pages > 1 %}
+<div class="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-sm">
+  <a href="{{ prev_url }}" class="px-3 py-1.5 rounded-lg border {{ 'opacity-40 pointer-events-none' if page <= 1 else 'border-slate-200 bg-white hover:bg-slate-50' }}">‹ 上一页</a>
+  {% for n in page_nums %}
+  {% if n == '…' %}
+  <span class="px-1.5 text-slate-400">…</span>
+  {% else %}
+  <a href="{{ page_urls[n] }}" class="w-9 h-9 flex items-center justify-center rounded-lg border {{ 'bg-brand-600 text-white border-brand-600' if n == page else 'border-slate-200 bg-white hover:bg-slate-50' }}">{{ n }}</a>
+  {% endif %}
+  {% endfor %}
+  <a href="{{ next_url }}" class="px-3 py-1.5 rounded-lg border {{ 'opacity-40 pointer-events-none' if page >= pages else 'border-slate-200 bg-white hover:bg-slate-50' }}">下一页 ›</a>
+</div>
+{% endif %}
+{% include "_read_panel.html" %}
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_macros.html" import paper_card %}
+{% block title %}调研 - Agentic Paper Reading{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="{{ base }}/research" class="text-sm text-slate-500 hover:text-brand-600">← 返回调研列表</a>
+</div>
+
+<div class="bg-white rounded-xl border border-slate-200 p-5 mb-4">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-xl font-bold leading-snug break-words">{{ task.question }}</h1>
+      <div class="text-xs text-slate-500 mt-2">
+        {% if task.paper_id %}来源论文：{{ task.paper_title or ('#' ~ task.paper_id) }} · {% endif %}
+        发起于 {{ task.created_at }}
+      </div>
+    </div>
+    {% if task.status == 'running' %}
+    <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-600 border border-amber-200">运行中…</span>
+    {% elif task.status == 'done' %}
+    <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200">完成</span>
+    {% else %}
+    <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-200">失败</span>
+    {% endif %}
+  </div>
+  {% if task.status == 'done' %}
+  <div class="mt-3 text-xs text-slate-500">来源文献已自动收入文献库并打「🔍 调研」标签，AI 摘要正在后台生成（约几分钟）</div>
+  {% endif %}
+  <button data-research-del="{{ task.id }}" data-redirect
+          class="mt-3 text-sm rounded-lg px-4 py-2 border border-slate-200 text-slate-400 hover:text-rose-500 hover:border-rose-200">
+    🗑️ 删除任务
+  </button>
+</div>
+
+{% if task.status == 'running' %}
+<div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500">
+  <div class="text-4xl mb-3 animate-pulse">🔍</div>
+  正在检索 arXiv / OpenAlex 并综合文献，通常需要 1-2 分钟，页面稍后自动刷新…
+</div>
+<script>setTimeout(() => location.reload(), 5000);</script>
+{% elif task.status == 'failed' %}
+<div class="bg-white rounded-xl border border-slate-200 p-6 text-rose-600">
+  调研失败：{{ task.error or '未知错误' }}
+</div>
+{% else %}
+{% set result = task.result or {} %}
+<div class="bg-white rounded-xl border border-slate-200 p-5 mb-4">
+  <h2 class="font-bold mb-3 text-slate-700">📋 调研简报</h2>
+  <div class="text-[15px] leading-relaxed whitespace-pre-line">{{ result.brief or '（无简报）' }}</div>
+</div>
+
+{% if result.picks %}
+<div class="bg-white rounded-xl border border-slate-200 p-5 mb-4">
+  <h2 class="font-bold mb-3 text-slate-700">⭐ 优先阅读</h2>
+  <div class="space-y-3">
+    {% for p in result.picks %}
+    {% set s = (task.sources | selectattr('idx', 'equalto', p.idx) | list | first) if task.sources else none %}
+    <div class="text-[15px]">
+      <span class="text-brand-600 font-medium">[{{ p.idx }}]</span>
+      {% if s and s.url %}<a href="{{ s.url }}" target="_blank" class="hover:underline">{{ s.title }}</a>
+      {% elif s %}{{ s.title }}{% endif %}
+      <span class="text-slate-500">—— {{ p.reason }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if cards or missing_sources %}
+<h2 class="font-bold mb-3 text-slate-700 mt-6">📚 检索来源（{{ cards|length + missing_sources|length }}）</h2>
+<div class="space-y-3">
+  {% for p in cards %}{{ paper_card(p) }}{% endfor %}
+  {% for s in missing_sources %}
+  <div class="bg-white border border-slate-200 border-dashed rounded-xl p-4 text-sm">
+    <span class="text-slate-400 mr-2">[{{ s.idx }}]</span>
+    {% if s.url %}<a href="{{ s.url }}" target="_blank" class="text-brand-600 hover:underline break-words">{{ s.title }}</a>
+    {% else %}<span class="break-words">{{ s.title }}</span>{% endif %}
+    <span class="text-slate-400"> · {{ s.year or '未知年份' }} · 未入库</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+{% include "_read_panel.html" %}
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}调研任务 - Agentic Paper Reading{% endblock %}
+{% block content %}
+<div class="flex items-baseline gap-3 mb-4">
+  <h1 class="text-2xl font-bold">🔍 调研任务</h1>
+  <span class="text-sm text-slate-500">共 {{ tasks|length }} 个</span>
+</div>
+
+{% if not tasks %}
+<div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500">
+  还没有调研任务。在陪读对话中划词、点击回复旁的 🔍，或输入「/调研 你的问题」即可发起。
+</div>
+{% endif %}
+
+<div class="space-y-3">
+  {% for t in tasks %}
+  <div class="research-card relative bg-white rounded-xl border border-slate-200 hover:shadow-md transition">
+    <a href="{{ base }}/research/{{ t.id }}" class="block p-4 pr-12">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <div class="font-medium truncate">{{ t.question }}</div>
+          <div class="text-xs text-slate-500 mt-1">
+            {% if t.paper_id %}来源论文：{{ t.paper_title or ('#' ~ t.paper_id) }} · {% endif %}
+            {{ t.created_at }}
+          </div>
+        </div>
+        {% if t.status == 'running' %}
+        <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-600 border border-amber-200">运行中…</span>
+        {% elif t.status == 'done' %}
+        <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200">
+          完成 · {{ t.sources|length }} 篇文献</span>
+        {% else %}
+        <span class="shrink-0 text-xs px-2 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-200">失败</span>
+        {% endif %}
+      </div>
+    </a>
+    <button data-research-del="{{ t.id }}" title="删除任务" aria-label="删除任务"
+            class="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50">🗑️</button>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

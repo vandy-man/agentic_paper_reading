@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% macro stars(score) -%}
+{%- set n = ((score + 9) // 20) | int -%}
+{%- if n < 1 %}{% set n = 1 %}{% endif -%}
+{%- if n > 5 %}{% set n = 5 %}{% endif -%}
+<span class="text-amber-400">{{ '★' * n }}{{ '☆' * (5 - n) }}</span>
+{%- endmacro %}
+{% macro rating_stars(pid, val) -%}
+<span class="rating-stars inline-flex items-center" data-paper-id="{{ pid }}" data-rating="{{ val or 0 }}">
+  {%- for i in range(1, 6) -%}
+  <span data-rate="{{ i }}" title="{{ i }} 星" class="cursor-pointer select-none px-px {{ 'text-amber-400' if (val or 0) >= i else 'text-slate-300' }} hover:text-amber-400">{{ '★' if (val or 0) >= i else '☆' }}</span>
+  {%- endfor -%}
+</span>
+{%- endmacro %}
+{% block title %}{{ rep.created_at[:10] }} · {{ sub.name }}{% endblock %}
+{% block content %}
+
+<div class="flex items-center justify-between gap-4 mb-4 flex-wrap">
+  <div>
+    <div class="text-xs text-slate-400">{{ sub.name }} · 第 {{ rep.id }} 期</div>
+    <h1 class="text-2xl font-bold">{{ rep.created_at[:10] }} 论文报告</h1>
+    <div class="text-xs text-slate-400 mt-1">抓取窗口：{{ rep.period_start[:16] }} → {{ rep.period_end[:16] }}</div>
+  </div>
+  <div class="flex items-center gap-2 text-sm">
+    {% if prev_id %}<a href="{{ base }}/report/{{ prev_id }}" class="border border-slate-200 rounded-lg px-3 py-1.5 hover:bg-white">← 上一期</a>{% endif %}
+    {% if next_id %}<a href="{{ base }}/report/{{ next_id }}" class="border border-slate-200 rounded-lg px-3 py-1.5 hover:bg-white">下一期 →</a>{% else %}<span class="text-xs text-slate-400 px-2">最新一期</span>{% endif %}
+    <a href="{{ base }}/archive" class="border border-slate-200 rounded-lg px-3 py-1.5 hover:bg-white">全部归档</a>
+  </div>
+</div>
+
+<div class="bg-white border border-slate-200 rounded-xl p-4 mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+  <div class="flex items-center gap-2">
+    <span class="text-3xl font-bold text-brand-600">{{ stats.included }}</span>
+    <span class="text-slate-500">篇入选</span>
+  </div>
+  <div class="text-slate-400">抓取 {{ stats.fetched }} · 去重 {{ stats.unique }} · 过阈值 {{ stats.qualified }}</div>
+  <div class="flex flex-wrap gap-1.5">
+    {% for name, count in stats.by_direction.items() %}
+    <span class="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 text-xs font-medium">{{ name }} × {{ count }}</span>
+    {% endfor %}
+  </div>
+  {% if not stats.llm_available %}
+  <span class="text-xs px-2 py-1 rounded bg-rose-50 text-rose-600">LLM 不可用，本期为纯元数据报告</span>
+  {% elif stats.llm_failures %}
+  <span class="text-xs px-2 py-1 rounded bg-amber-50 text-amber-600">{{ stats.llm_failures }} 篇摘要生成失败</span>
+  {% endif %}
+</div>
+
+{% if highlights %}
+<section class="mb-8">
+  <h2 class="text-lg font-bold mb-3 flex items-center gap-2">✨ 今日亮点</h2>
+  <div class="grid md:grid-cols-3 gap-3">
+    {% for h in highlights %}
+    <a href="#paper-{{ h.paper.paper_id }}" class="block bg-gradient-to-br from-brand-50 to-white border border-brand-100 rounded-xl p-4 hover:shadow-md transition-shadow">
+      <div class="text-xs text-brand-500 font-bold mb-1">TOP {{ loop.index }} · {{ h.paper.score }} 分</div>
+      <div class="font-semibold text-sm leading-snug mb-2">{{ h.paper.title_zh or h.paper.title }}</div>
+      <div class="text-xs text-slate-500 leading-relaxed">{{ h.reason }}</div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% for name, rows in groups %}
+<section class="mb-8">
+  <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
+    <span class="w-1.5 h-5 bg-brand-500 rounded"></span>{{ name }}
+    <span class="text-sm font-normal text-slate-400">{{ rows|length }} 篇</span>
+  </h2>
+  <div class="space-y-3">
+    {% for row in rows %}
+    <article id="paper-{{ row.paper_id }}" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+      <div class="flex items-start gap-4">
+        <div class="shrink-0 text-center w-14">
+          <div class="text-2xl font-bold {% if row.score >= 50 %}text-rose-500{% elif row.score >= 40 %}text-amber-500{% else %}text-slate-400{% endif %}">{{ row.score }}</div>
+          <div class="text-[10px] text-slate-400">相关度</div>
+          <div class="text-xs mt-0.5">{{ stars(row.score) }}</div>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-start gap-2">
+            <div class="font-bold text-base leading-snug flex-1 min-w-0">{{ row.title_zh or row.title }}</div>
+            <button data-resum="{{ row.paper_id }}" data-compact title="重新生成 AI 摘要" aria-label="重新生成 AI 摘要"
+                    class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-brand-600 hover:bg-brand-50">🔄</button>
+            <button data-trash="{{ row.paper_id }}" title="移入回收站" aria-label="移入回收站"
+                    class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50">🗑️</button>
+          </div>
+          {% if row.title_zh %}<div class="text-xs text-slate-400 mt-0.5">{{ row.title }}</div>{% endif %}
+          <div class="text-xs text-slate-500 mt-1.5">
+            {{ row.authors_list[:6]|join('、') }}{% if row.authors_list|length > 6 %} 等{% endif %}
+            {% if row.affiliations_list %} · {{ row.affiliations_list|join(' / ') }}{% endif %}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ row.source }}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ row.published_day }}</span>
+            {% for c in row.categories_list[:4] %}
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ c }}</span>
+            {% endfor %}
+            {% for kw in row.matched_list %}
+            <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">{{ kw }}</span>
+            {% endfor %}
+          </div>
+
+          {% if row.summary_zh %}
+          <div class="mt-3 bg-slate-50 rounded-lg p-3.5 text-sm leading-relaxed">
+            <div data-summary-for="{{ row.paper_id }}">{{ row.summary_zh }}</div>
+            {% if row.innovations_list %}
+            <ul class="mt-2.5 space-y-1 text-[13px]">
+              {% for inn in row.innovations_list %}
+              <li class="flex gap-1.5"><span class="text-brand-500 font-bold shrink-0">💡</span><span>{{ inn }}</span></li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+            {% if row.relevance_note %}
+            <div class="mt-2 text-xs text-brand-600 flex gap-1.5"><span class="shrink-0">🎯</span>{{ row.relevance_note }}</div>
+            {% endif %}
+          </div>
+          {% elif row.abstract %}
+          <div class="mt-3 text-xs text-slate-400" data-summary-for="{{ row.paper_id }}">AI 摘要生成失败，可点「🔄 摘要」重试，或展开原文摘要查看</div>
+          {% endif %}
+
+          <details class="mt-3 group">
+            <summary class="text-xs text-slate-400 hover:text-slate-600 select-none"><span class="fold-icon">▶</span> 原始摘要</summary>
+            <p class="mt-2 text-[13px] text-slate-500 leading-relaxed">{{ row.abstract }}</p>
+          </details>
+
+          <div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+            {% if row.url_abs %}<a href="{{ row.url_abs }}" target="_blank" class="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">{{ 'arXiv' if row.source == 'arxiv' else '原文' }} ↗</a>{% endif %}
+            {% if row.url_pdf %}<a href="{{ row.url_pdf }}" target="_blank" class="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">PDF ↗</a>{% endif %}
+            <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-amber-100 text-amber-700 border-amber-300' if row.bookmarked else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
+                    data-paper-id="{{ row.paper_id }}" data-field="bookmarked" data-value="{{ 'false' if row.bookmarked else 'true' }}">
+              {{ '★ 已收藏' if row.bookmarked else '☆ 收藏' }}
+            </button>
+            <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-emerald-100 text-emerald-700 border-emerald-300' if row.is_read else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
+                    data-paper-id="{{ row.paper_id }}" data-field="is_read" data-value="{{ 'false' if row.is_read else 'true' }}">
+              {{ '✓ 已读' if row.is_read else '○ 标为已读' }}
+            </button>
+            <button class="note-write-btn text-xs px-2.5 py-1 rounded border border-amber-200 text-amber-600 hover:bg-amber-50"
+                    data-paper-id="{{ row.paper_id }}" data-title="{{ row.title_zh or row.title }}">
+              ✍️ 写笔记
+            </button>
+            <button class="read-btn text-xs px-2.5 py-1 rounded border border-brand-200 text-brand-600 hover:bg-brand-50"
+                    data-paper-id="{{ row.paper_id }}" data-title="{{ (row.title_zh or row.title)[:40] }}" data-pdf="{{ row.url_pdf or '' }}">
+              💬 AI 陪读
+            </button>
+            <span class="inline-flex items-center gap-1 ml-1">
+              <span class="text-[10px] text-slate-400">我的评级</span>
+              {{ rating_stars(row.paper_id, row.rating) }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<div class="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-400">
+  本期没有符合条件的论文，可尝试降低相关度阈值或扩充关键词后重新运行
+</div>
+{% endfor %}
+
+<section class="mt-10 bg-white border border-slate-200 rounded-xl p-5">
+  <h2 class="text-lg font-bold mb-4">📈 近 30 天趋势</h2>
+  {% set max_count = (trend | map(attribute='count') | max) or 1 %}
+  <div class="bar-chart mb-1">
+    {% for day in trend %}
+    <div class="bar {{ 'today' if loop.last }} {{ '' if day.count else 'opacity-30' }}"
+         style="height: {{ ((day.count / max_count * 100) | round | int) if day.count else 3 }}%"
+         data-tip="{{ day.date[5:] }} · {{ day.count }} 篇"></div>
+    {% endfor %}
+  </div>
+  <div class="flex justify-between text-[10px] text-slate-400"><span>{{ trend[0].date[5:] if trend }}</span><span>今天</span></div>
+  {% if hot_keywords %}
+  <div class="mt-5 pt-4 border-t border-slate-100">
+    <div class="text-xs font-medium text-slate-500 mb-2">高频命中关键词</div>
+    <div class="flex flex-wrap gap-1.5">
+      {% for kw, n in hot_keywords %}
+      <span class="px-2 py-0.5 rounded-full {{ 'bg-brand-100 text-brand-700' if n > 2 else 'bg-slate-100 text-slate-500' }} text-xs">{{ kw }} <b class="text-[10px] opacity-60">{{ n }}</b></span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+{% include "_read_panel.html" %}
+{% endblock %}

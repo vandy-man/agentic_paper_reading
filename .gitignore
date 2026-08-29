@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# App data & local config
+data/
+.env
+.DS_Store
+
+# vscode proxy 脚本运行产物
+logs/
+.vscode-proxy.pid

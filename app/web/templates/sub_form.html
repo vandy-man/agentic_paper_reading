@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑订阅' if sub else '新建订阅' }} · Paper Reading{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-6">{{ '编辑订阅' if sub else '新建订阅' }}</h1>
+
+<form method="post" action="{{ (base ~ '/subscriptions/%d/edit' % sub.id) if sub else (base ~ '/subscriptions/new') }}"
+      class="bg-white border border-slate-200 rounded-xl p-6 space-y-6 max-w-3xl">
+
+  <div>
+    <label class="block text-sm font-medium mb-1">订阅名称</label>
+    <input name="name" required value="{{ sub.name if sub else '' }}" placeholder="例如：LLM Agents 日报"
+           class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-4">
+    <div>
+      <label class="block text-sm font-medium mb-1">数据来源</label>
+      <select name="source" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
+        <option value="both" {{ 'selected' if sub and sub.source == 'both' }}>arXiv + OpenAlex（推荐）</option>
+        <option value="arxiv" {{ 'selected' if sub and sub.source == 'arxiv' }}>仅 arXiv</option>
+        <option value="openalex" {{ 'selected' if sub and sub.source == 'openalex' }}>仅 OpenAlex</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-sm font-medium mb-1">运行频次</label>
+      <div class="flex gap-2 items-center">
+        <select name="freq_kind" id="freq-kind" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 bg-white">
+          <option value="daily" {{ 'selected' if sub and sub.frequency.kind == 'daily' }}>每天</option>
+          <option value="weekly" {{ 'selected' if sub and sub.frequency.kind == 'weekly' }}>每周指定日</option>
+          <option value="every_n_days" {{ 'selected' if sub and sub.frequency.kind == 'every_n_days' }}>每 N 天</option>
+        </select>
+        <input name="freq_time" type="time" value="{{ sub.frequency.time if sub else '07:00' }}"
+               class="border border-slate-300 rounded-lg px-2 py-2">
+      </div>
+      <div class="flex flex-wrap gap-3 mt-2 text-xs text-slate-500" id="freq-extra">
+        <span id="weekday-picker" class="flex gap-1.5 {{ '' if sub and sub.frequency.kind == 'weekly' else 'hidden' }}">
+          {% for label in ['一','二','三','四','五','六','日'] %}
+          <label class="flex items-center gap-1 border border-slate-200 rounded px-1.5 py-1 cursor-pointer">
+            <input type="checkbox" name="freq_weekdays" value="{{ loop.index0 }}"
+                   {{ 'checked' if sub and sub.frequency.kind == 'weekly' and (loop.index0 in sub.frequency.weekdays) }}>周{{ label }}
+          </label>
+          {% endfor %}
+        </span>
+        <span id="ndays-picker" class="flex items-center gap-1 {{ '' if sub and sub.frequency.kind == 'every_n_days' else 'hidden' }}">
+          每 <input name="freq_n_days" type="number" min="2" max="30" value="{{ sub.frequency.n_days if sub else 2 }}"
+               class="w-14 border border-slate-300 rounded px-2 py-1"> 天运行一次
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-4">
+    <div>
+      <label class="block text-sm font-medium mb-1">相关度阈值 <span class="text-slate-400 font-normal">（0-100，越高越严格）</span></label>
+      <input name="score_threshold" type="number" min="0" max="100" value="{{ sub.score_threshold if sub else 35 }}"
+             class="w-full border border-slate-300 rounded-lg px-3 py-2">
+      <p class="text-xs text-slate-400 mt-1">建议 30-50：标题命中一个关键词 + 分类匹配 ≈ 35 分</p>
+    </div>
+    <div>
+      <label class="block text-sm font-medium mb-1">每期报告最多收录</label>
+      <input name="max_papers" type="number" min="1" max="100" value="{{ sub.max_papers if sub else 30 }}"
+             class="w-full border border-slate-300 rounded-lg px-3 py-2">
+      <p class="text-xs text-slate-400 mt-1">LLM 逐篇生成中文解读，篇数越多耗时越长</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="flex items-center justify-between mb-2">
+      <label class="text-sm font-medium">关注方向</label>
+      <button type="button" id="add-direction" class="text-xs text-brand-600 hover:underline">＋ 添加方向</button>
+    </div>
+    <div id="direction-rows" class="space-y-3">
+      {% set dirs = sub.directions if sub else [] %}
+      {% if not dirs %}{% set dirs = [{}] %}{% endif %}
+      {% for d in dirs %}
+      <div class="direction-row border border-slate-200 rounded-lg p-4 space-y-3 relative">
+        <div class="flex items-center gap-2">
+          <span class="row-label text-xs font-medium text-slate-400">方向 {{ loop.index }}</span>
+          <input name="direction_name_{{ loop.index0 }}" placeholder="方向名称，如：智能体与工具使用" required
+                 value="{{ d.name if d.name is defined and d.name else '' }}"
+                 class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
+          <button type="button" class="remove-direction text-slate-300 hover:text-rose-500 text-lg leading-none px-1" title="删除该方向">×</button>
+        </div>
+        <textarea name="direction_desc_{{ loop.index0 }}" rows="2"
+                  placeholder="用自然语言描述你关注的点（可空，填写后可点下方按钮让 AI 规划检索方案）：如「关注用 LLM/Agent 改造搜索推荐系统，特别是检索-排序链路重构、生成式推荐，工业界落地优先」"
+                  class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm">{{ d.description if d.description is defined and d.description else '' }}</textarea>
+        <button type="button" class="draft-direction text-xs text-brand-600 hover:underline">✨ 根据描述 AI 生成检索方案</button>
+        <input name="direction_keywords_{{ loop.index0 }}" placeholder="关键词（逗号分隔，英文）：tool use, agentic, multi-agent"
+               value="{{ d.keywords|join(', ') if d.keywords is defined else '' }}"
+               class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
+        <input name="direction_categories_{{ loop.index0 }}" placeholder="arXiv 分类（逗号分隔，第1个为主类目）：cs.IR, cs.AI, cs.CL"
+               value="{{ d.categories|join(', ') if d.categories is defined else '' }}"
+               class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
+        <input name="direction_topics_{{ loop.index0 }}" placeholder="OpenAlex topic id（逗号分隔，可空，如 T10382）：按主题全量拉取"
+               value="{{ d.openalex_topics|join(', ') if d.openalex_topics is defined else '' }}"
+               class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="flex items-center gap-4">
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" name="enabled" value="on" {{ 'checked' if (not sub) or sub.enabled }} class="w-4 h-4"> 启用自动调度
+    </label>
+  </div>
+
+  <div class="flex gap-3 pt-2">
+    <button type="submit" class="bg-brand-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-brand-700">保存</button>
+    <a href="{{ base }}/" class="border border-slate-200 px-5 py-2 rounded-lg text-slate-600 hover:bg-slate-50">取消</a>
+    {% if sub %}
+    <span class="text-xs text-slate-400 self-center">保存后可点「立即运行」立即抓取一次</span>
+    {% else %}
+    <span class="text-xs text-slate-400 self-center">创建后会立即抓取一次并生成首份报告</span>
+    {% endif %}
+  </div>
+</form>
+
+<script>
+document.getElementById('freq-kind').addEventListener('change', (e) => {
+  document.getElementById('weekday-picker').classList.toggle('hidden', e.target.value !== 'weekly');
+  document.getElementById('ndays-picker').classList.toggle('hidden', e.target.value !== 'every_n_days');
+});
+</script>
+{% endblock %}

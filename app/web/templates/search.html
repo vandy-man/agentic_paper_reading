@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}搜索 · Paper Reading{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">全文检索</h1>
+<p class="text-sm text-slate-400 mb-6">覆盖标题（中英）、AI 摘要、原始摘要、作者{% if q %} · "{{ q }}" 命中 {{ results|length }} 条{% endif %}</p>
+
+{% if q and not results %}
+<div class="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-400">没有找到匹配的论文</div>
+{% endif %}
+
+<div class="space-y-3">
+  {% for p in results %}
+  <article class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+    <div class="font-semibold text-sm leading-snug">{{ p.title_zh or p.title }}</div>
+    {% if p.title_zh %}<div class="text-xs text-slate-400 mt-0.5">{{ p.title }}</div>{% endif %}
+    <div class="text-xs text-slate-500 mt-2 leading-relaxed">{{ (p.snip | safe) if p.snip else (p.summary_zh or (p.abstract or '')[:200]) }}</div>
+    <div class="flex items-center gap-3 mt-2.5 text-xs">
+      <span class="text-slate-400">{{ p.published_day or '' }}</span>
+      {% if p.url_abs %}<a href="{{ p.url_abs }}" target="_blank" class="text-brand-600 hover:underline">原文 ↗</a>{% endif %}
+      <button class="mark-btn text-xs px-2 py-0.5 rounded border {{ 'bg-amber-100 text-amber-700 border-amber-300' if p.bookmarked else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
+              data-paper-id="{{ p.id }}" data-field="bookmarked" data-value="{{ 'false' if p.bookmarked else 'true' }}">
+        {{ '★ 已收藏' if p.bookmarked else '☆ 收藏' }}
+      </button>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}
