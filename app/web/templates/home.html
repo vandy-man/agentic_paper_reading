@@ -1,107 +1,43 @@
 {% extends "base.html" %}
-{% block title %}订阅管理 · Paper Reading{% endblock %}
+{% block title %}首页 · Paper Reading{% endblock %}
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
-  <h1 class="text-2xl font-bold">我的订阅</h1>
+  <h1 class="text-2xl font-bold">📚 报告归档</h1>
   <div class="flex flex-wrap gap-2">
-    <button id="home-add-paper" class="border border-slate-200 text-slate-600 px-4 py-2 rounded-lg text-sm hover:bg-slate-50">📥 添加文章</button>
-    <button id="home-new-research" class="border border-slate-200 text-slate-600 px-4 py-2 rounded-lg text-sm hover:bg-slate-50">🔍 新建调研</button>
-    <a href="{{ base }}/subscriptions/new" class="bg-brand-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-700">＋ 新建订阅</a>
+    <a href="{{ base }}/subscriptions" class="border border-slate-200 text-slate-600 px-4 py-2 rounded-lg text-sm hover:bg-white">⚙️ 订阅管理</a>
   </div>
 </div>
 
-{% if not cards %}
+{% if not groups %}
 <div class="bg-white border border-slate-200 rounded-xl p-12 text-center">
   <div class="text-5xl mb-4">📭</div>
-  <p class="text-slate-500 mb-1">还没有订阅</p>
+  <p class="text-slate-500 mb-1">还没有任何报告</p>
   <p class="text-sm text-slate-400 mb-6">创建一个订阅，系统会按频次自动抓取 arXiv / OpenAlex 并生成中文解读报告</p>
   <a href="{{ base }}/subscriptions/new" class="inline-block bg-brand-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-brand-700">创建第一个订阅</a>
 </div>
 {% endif %}
 
-<div class="grid md:grid-cols-2 gap-4">
-  {% for card in cards %}
-  {% set sub = card.sub %}
-  <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col gap-3 {% if card.latest_report_id %}cursor-pointer hover:shadow-md transition-shadow{% endif %}"
-       {% if card.latest_report_id %}data-href="{{ base }}/report/{{ card.latest_report_id }}"{% endif %}>
-    <div class="flex items-start justify-between gap-2">
+{% for g in groups %}
+<section class="mb-8">
+  <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
+    <span class="w-1.5 h-5 bg-brand-500 rounded"></span>{{ g.sub.name }}
+    <span class="text-sm font-normal text-slate-400">{{ g.reports|length }} 期</span>
+  </h2>
+  {% if g.reports %}
+  <div class="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+    {% for r in g.reports %}
+    <a href="{{ base }}/report/{{ r.id }}" class="flex items-center justify-between px-5 py-3 hover:bg-slate-50">
       <div>
-        {% if card.latest_report_id %}
-        <a href="{{ base }}/report/{{ card.latest_report_id }}" class="font-bold text-lg hover:text-brand-600">{{ sub.name }}</a>
-        {% else %}
-        <a href="{{ base }}/subscriptions/{{ sub.id }}/edit" class="font-bold text-lg hover:text-brand-600">{{ sub.name }}</a>
-        {% endif %}
-        <div class="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
-          <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-            {% if sub.source == 'both' %}arXiv + OpenAlex{% elif sub.source == 'arxiv' %}arXiv{% else %}OpenAlex{% endif %}
-          </span>
-          <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-            {% if sub.frequency.kind == 'daily' %}每天 {{ sub.frequency.time }}{% elif sub.frequency.kind == 'weekly' %}每周{{ sub.frequency.weekdays|map('string')|join('/') }} {{ sub.frequency.time }}{% else %}每 {{ sub.frequency.n_days }} 天 {{ sub.frequency.time }}{% endif %}
-          </span>
-          {% if not sub.enabled %}<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 font-medium">已暂停</span>{% endif %}
-        </div>
+        <div class="font-medium text-sm">{{ r.created_at[:10] }} 报告 <span class="text-slate-400 font-normal">#{{ r.id }}</span></div>
+        <div class="text-xs text-slate-400 mt-0.5">窗口 {{ r.period_start[:10] }} ~ {{ r.period_end[:10] }}</div>
       </div>
-      {% if card.status and card.status.state == 'running' %}
-      <span class="text-xs px-2 py-1 rounded-full bg-indigo-50 text-brand-600 font-medium shrink-0"><span class="spin inline-block">⏳</span> 运行中</span>
-      {% elif card.status and card.status.state == 'error' %}
-      <span class="text-xs px-2 py-1 rounded-full bg-rose-50 text-rose-600 font-medium shrink-0" title="{{ card.status.message }}">出错</span>
-      {% endif %}
-    </div>
-
-    <div class="flex flex-wrap gap-1.5 text-xs">
-      {% for d in sub.directions %}
-      <span class="px-2 py-0.5 rounded bg-brand-50 text-brand-700 border border-brand-100" title="关键词: {{ d.keywords|join(', ') }}">{{ d.name }}</span>
-      {% endfor %}
-    </div>
-
-    <div class="text-xs text-slate-400 flex gap-4">
-      <span>上次运行：{{ sub.last_run_at.strftime('%m-%d %H:%M') if sub.last_run_at else '从未' }}</span>
-      {% if card.next_run %}<span>下次：{{ card.next_run.strftime('%m-%d %H:%M') }}</span>{% endif %}
-    </div>
-
-    <div class="flex flex-wrap gap-2 mt-auto pt-2 border-t border-slate-100">
-      {% if card.latest_report_id %}
-      <a href="{{ base }}/report/{{ card.latest_report_id }}" class="bg-brand-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-brand-700">查看最新报告</a>
-      {% else %}
-      <span class="text-xs text-slate-400 px-3 py-1.5">暂无报告</span>
-      {% endif %}
-      <button data-run-sub="{{ sub.id }}" class="border border-brand-200 text-brand-600 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-brand-50">立即运行</button>
-      <a href="{{ base }}/subscriptions/{{ sub.id }}/edit" class="border border-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-xs hover:bg-slate-50">编辑</a>
-      <form action="{{ base }}/subscriptions/{{ sub.id }}/delete" method="post" class="ml-auto">
-        <button data-confirm="确定删除订阅「{{ sub.name }}」？其历史报告也会一并删除。" class="text-xs text-slate-400 hover:text-rose-500 px-2 py-1.5">删除</button>
-      </form>
-    </div>
+      <div class="text-sm text-slate-500">{{ r.count }} 篇 <span class="text-slate-300">→</span></div>
+    </a>
+    {% endfor %}
   </div>
-  {% endfor %}
-</div>
-
-<div id="home-research-modal" class="home-modal hidden fixed inset-0 z-50">
-  <div class="absolute inset-0 bg-black/30" data-modal-close></div>
-  <div class="absolute left-1/2 top-24 -translate-x-1/2 w-[92%] max-w-lg bg-white rounded-xl shadow-2xl p-5">
-    <div class="font-bold mb-1">🔍 新建调研</div>
-    <p class="text-xs text-slate-500 mb-3">输入想调研的问题，系统会检索 arXiv + OpenAlex 近 3 年文献，由 AI 综合成中文简报；来源文献自动进入文献库并打「调研」标签。</p>
-    <textarea id="home-research-q" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-              placeholder="例如：多模态推荐系统有哪些最新的量化方法？"></textarea>
-    <div id="home-research-err" class="hidden text-xs text-rose-500 mt-1"></div>
-    <div class="flex justify-end gap-2 mt-3">
-      <button data-modal-close class="px-3 py-1.5 text-sm rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50">取消</button>
-      <button id="home-research-go" class="px-4 py-1.5 text-sm rounded-lg bg-brand-600 text-white hover:bg-brand-700">开始调研</button>
-    </div>
-  </div>
-</div>
-
-<div id="home-paper-modal" class="home-modal hidden fixed inset-0 z-50">
-  <div class="absolute inset-0 bg-black/30" data-modal-close></div>
-  <div class="absolute left-1/2 top-24 -translate-x-1/2 w-[92%] max-w-lg bg-white rounded-xl shadow-2xl p-5">
-    <div class="font-bold mb-1">📥 添加文章到文献库</div>
-    <p class="text-xs text-slate-500 mb-3">粘贴 arXiv 链接 / arXiv ID 或 DOI，系统抓取元数据入库（打「手动添加」标签），AI 摘要在后台自动生成。</p>
-    <input id="home-paper-q" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-           placeholder="例如 https://arxiv.org/abs/2405.03516 或 10.1145/3292500.3330672">
-    <div id="home-paper-result" class="hidden text-xs mt-2 rounded-lg px-3 py-2"></div>
-    <div class="flex justify-end gap-2 mt-3">
-      <button data-modal-close class="px-3 py-1.5 text-sm rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50">关闭</button>
-      <button id="home-paper-go" class="px-4 py-1.5 text-sm rounded-lg bg-brand-600 text-white hover:bg-brand-700">添加</button>
-    </div>
-  </div>
-</div>
+  {% else %}
+  <div class="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-400">暂无报告</div>
+  {% endif %}
+</section>
+{% endfor %}
 {% endblock %}

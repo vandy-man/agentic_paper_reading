@@ -471,6 +471,93 @@ function bindNoteEditor() {
   });
 }
 
+// 原文失效后的链接修复：卡片 🔗 按钮弹窗改 url_abs / url_pdf，保存后卡片就地更新
+const linkEditorCtx = { paperId: null };
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-link-edit]");
+  if (!btn) return;
+  const editor = document.getElementById("link-editor");
+  if (!editor) return;
+  linkEditorCtx.paperId = btn.dataset.paperId;
+  document.getElementById("link-editor-paper").textContent = btn.dataset.title || "";
+  const absInput = document.getElementById("link-editor-abs");
+  const pdfInput = document.getElementById("link-editor-pdf");
+  absInput.value = btn.dataset.urlAbs || "";
+  pdfInput.value = btn.dataset.urlPdf || "";
+  document.getElementById("link-editor-err").classList.add("hidden");
+  editor.classList.remove("hidden");
+  absInput.focus();
+});
+function bindLinkEditor() {
+  const editor = document.getElementById("link-editor");
+  if (!editor) return;
+  const absInput = document.getElementById("link-editor-abs");
+  const pdfInput = document.getElementById("link-editor-pdf");
+  const errEl = document.getElementById("link-editor-err");
+  const saveBtn = document.getElementById("link-editor-save");
+  const close = () => editor.classList.add("hidden");
+  let busy = false;
+  document.getElementById("link-editor-close")?.addEventListener("click", close);
+  document.getElementById("link-editor-cancel")?.addEventListener("click", close);
+  editor.addEventListener("mousedown", (e) => { if (e.target === editor) close(); });
+  const refreshCard = (card, urlAbs, urlPdf) => {
+    if (!card) return;
+    const footer = card.querySelector(".flex.flex-wrap.items-center.gap-2.mt-3.pt-3");
+    const label = (u) => (u.includes("arxiv.org") ? "arXiv" : "原文");
+    const mkAnchor = (cls, href, text) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.className = `${cls} text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50`;
+      a.textContent = text;
+      return a;
+    };
+    let absEl = card.querySelector(".card-link-abs");
+    let pdfEl = card.querySelector(".card-link-pdf");
+    if (urlAbs) {
+      if (absEl) { absEl.href = urlAbs; absEl.textContent = `${label(urlAbs)} ↗`; }
+      else { absEl = mkAnchor("card-link-abs", urlAbs, `${label(urlAbs)} ↗`); footer?.prepend(absEl); }
+    } else absEl?.remove();
+    if (urlPdf) {
+      if (pdfEl) pdfEl.href = urlPdf;
+      else { pdfEl = mkAnchor("card-link-pdf", urlPdf, "PDF ↗"); absEl ? absEl.after(pdfEl) : footer?.prepend(pdfEl); }
+    } else pdfEl?.remove();
+    const editBtn = card.querySelector("[data-link-edit]");
+    if (editBtn) { editBtn.dataset.urlAbs = urlAbs || ""; editBtn.dataset.urlPdf = urlPdf || ""; }
+    card.querySelector(".read-btn")?.setAttribute("data-pdf", urlPdf || "");
+  };
+  saveBtn?.addEventListener("click", async () => {
+    if (busy) return;
+    const urlAbs = absInput.value.trim();
+    const urlPdf = pdfInput.value.trim();
+    errEl.classList.add("hidden");
+    if (!urlAbs && !urlPdf) { errEl.textContent = "至少填一个链接（留空提交没有意义）"; errEl.classList.remove("hidden"); return; }
+    for (const u of [urlAbs, urlPdf].filter(Boolean)) {
+      if (!/^https?:\/\//.test(u)) { errEl.textContent = "链接必须以 http:// 或 https:// 开头"; errEl.classList.remove("hidden"); return; }
+    }
+    busy = true;
+    saveBtn.disabled = true;
+    try {
+      const resp = await fetch(`${BASE}/api/papers/${linkEditorCtx.paperId}/urls`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url_abs: urlAbs, url_pdf: urlPdf }),
+      });
+      if (!resp.ok) throw new Error(await resp.text().catch(() => resp.status));
+      showToast("链接已修复 🔗");
+      close();
+      refreshCard(document.querySelector(`article[id="paper-${linkEditorCtx.paperId}"]`), urlAbs, urlPdf);
+    } catch (err) {
+      errEl.textContent = "保存失败：" + err.message.slice(0, 120);
+      errEl.classList.remove("hidden");
+    } finally {
+      busy = false;
+      saveBtn.disabled = false;
+    }
+  });
+}
+
+
 function bindReadPanel() {
   const panel = document.getElementById("read-panel");
   if (!panel) return;
@@ -485,13 +572,13 @@ function bindReadPanel() {
     "你好！我来陪你精读这篇论文。可以问我：核心思想是什么、方法具体怎么实现、实验结论如何、" +
     "和已有工作的区别、某个术语的含义，或者让我用更通俗的方式解释某一段。";
   const QUICK_PROMPTS = [
-    ["📐 画结构图", "请用 Mermaid 流程图画出这篇论文的模型结构和整体流程（数据如何流动、各模块如何连接），节点标签用简短中文，图后配一段简短说明。"],
-    ["🧠 全文思维导图", "请用 Mermaid mindmap 画出这篇论文的整体结构：核心问题、方法的各组成部分、实验与结论，节点用简短中文。"],
     ["📝 总结内容", "帮我总结一下这篇文章的内容"],
     ["💡 核心创新", "这篇文章的核心创新点是什么？和已有工作的区别在哪里？"],
     ["🧩 方法拆解", "论文的方法具体是怎么实现的？请分步骤讲清楚"],
     ["📊 实验结论", "实验结果如何？支撑了论文的哪些结论？有什么局限性？"],
     ["🗺️ 文章结构", "帮我梳理这篇文章的结构，各章节分别在讲什么"],
+    ["📐 画结构图", "请用 Mermaid 流程图画出这篇论文的模型结构和整体流程（数据如何流动、各模块如何连接），节点标签用简短中文，图后配一段简短说明。"],
+    ["🧠 全文思维导图", "请用 Mermaid mindmap 画出这篇论文的整体结构：核心问题、方法的各组成部分、实验与结论，节点用简短中文。"],
     ["🌱 新手入门", "我是这个方向的新手，读这篇论文前需要先了解哪些背景知识？"],
   ];
   let paperId = null;
@@ -1506,6 +1593,7 @@ function bindReadPanel() {
 }
 document.addEventListener("DOMContentLoaded", bindReadPanel);
 document.addEventListener("DOMContentLoaded", bindNoteEditor);
+document.addEventListener("DOMContentLoaded", bindLinkEditor);
 
 function bindHomeActions() {
   const researchModal = document.getElementById("home-research-modal");

@@ -6,55 +6,113 @@
 </span>
 {%- endmacro %}
 
-{# 文献库同款论文卡片：p 需含 id/title/title_zh/summary_zh/tags_list/direction_name/
-   published_day/is_read/bookmarked/rating/url_abs #}
+{# 报告同款论文卡片，文献库 / 调研 / 报告三处共用。
+   必需：id（报告行为 paper_id）、title、title_zh、summary_zh、url_abs、url_pdf、
+   bookmarked、is_read、rating、authors_list、affiliations_list、categories_list、
+   innovations_list、tags_list、matched_list、published_day、source；
+   score / direction_name 可选（报告行有 score，文献库行有 direction_name）。 #}
 {% macro paper_card(p) -%}
-<article class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-  <div class="flex items-start gap-2">
-    <div class="font-semibold text-sm leading-snug flex-1 min-w-0">{{ p.title_zh or p.title }}</div>
-    <button data-resum="{{ p.id }}" data-compact title="重新生成 AI 摘要" aria-label="重新生成 AI 摘要"
-            class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-brand-600 hover:bg-brand-50">🔄</button>
-    <button data-trash="{{ p.id }}" title="移入回收站" aria-label="移入回收站"
-            class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50">🗑️</button>
-  </div>
-  {% if p.title_zh %}<div class="text-xs text-slate-400 mt-0.5">{{ p.title }}</div>{% endif %}
-  {% if p.summary_zh %}
-  <div class="text-xs text-slate-500 mt-2 leading-relaxed" data-summary-for="{{ p.id }}">{{ p.summary_zh }}</div>
-  {% else %}
-  <div class="text-xs text-slate-400 mt-2" data-summary-for="{{ p.id }}">（无 AI 摘要，可点下方「🔄 摘要」生成）</div>
-  {% endif %}
-  <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
-    {% if p.direction_name %}<span class="px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-medium">{{ p.direction_name }}</span>{% endif %}
-    {% for t in p.tags_list %}
-    <a href="{{ base }}/library?filter=all&tag={{ t | urlencode }}"
-       class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium hover:bg-amber-100"
-       title="按此标签筛选文献库">🔍 {{ t }}</a>
-    {% endfor %}
-    <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ p.published_day or '未知日期' }}</span>
-    {% if p.is_read %}<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">已读</span>{% else %}<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-400">未读</span>{% endif %}
-  </div>
-  <div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
-    <span class="inline-flex items-center gap-1">
-      <span class="text-[10px] text-slate-400">我的评级</span>
-      {{ rating_stars(p.id, p.rating) }}
-    </span>
-    {% if p.url_abs %}<a href="{{ p.url_abs }}" target="_blank" class="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">原文 ↗</a>{% endif %}
-    <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-emerald-100 text-emerald-700 border-emerald-300' if p.is_read else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
-            data-paper-id="{{ p.id }}" data-field="is_read" data-value="{{ 'false' if p.is_read else 'true' }}">
-      {{ '✓ 已读' if p.is_read else '○ 标为已读' }}
-    </button>
-    <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-amber-100 text-amber-700 border-amber-300' if p.bookmarked else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
-            data-paper-id="{{ p.id }}" data-field="bookmarked" data-value="{{ 'false' if p.bookmarked else 'true' }}">
-      {{ '★ 已收藏' if p.bookmarked else '☆ 收藏' }}
-    </button>
-    <button class="note-write-btn text-xs px-2.5 py-1 rounded border border-amber-200 text-amber-600 hover:bg-amber-50"
-            data-paper-id="{{ p.id }}" data-title="{{ p.title_zh or p.title }}">
-      ✍️ 写笔记
-    </button>
-    <button class="read-btn text-xs px-2.5 py-1 rounded border border-brand-200 text-brand-600 hover:bg-brand-50"
-            data-paper-id="{{ p.id }}" data-title="{{ (p.title_zh or p.title)[:40] }}" data-pdf="{{ p.url_pdf or '' }}">
-      💬 AI 陪读
-    </button>
+{% set pid = p.paper_id | default(p.id) %}
+<article id="paper-{{ pid }}" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+  <div class="flex items-start gap-4">
+    {% if p.score is defined and p.score is not none %}
+    {% set n = ((p.score + 9) // 20) | int %}
+    {% if n < 1 %}{% set n = 1 %}{% endif %}
+    {% if n > 5 %}{% set n = 5 %}{% endif %}
+    <div class="shrink-0 text-center w-14">
+      <div class="text-2xl font-bold {% if p.score >= 50 %}text-rose-500{% elif p.score >= 40 %}text-amber-500{% else %}text-slate-400{% endif %}">{{ p.score }}</div>
+      <div class="text-[10px] text-slate-400">相关度</div>
+      <div class="text-xs mt-0.5"><span class="text-amber-400">{{ '★' * n }}{{ '☆' * (5 - n) }}</span></div>
+    </div>
+    {% endif %}
+    <div class="flex-1 min-w-0">
+      <div class="flex items-start gap-2">
+        <div class="font-bold text-base leading-snug flex-1 min-w-0">{{ p.title_zh or p.title }}</div>
+        <button data-link-edit data-paper-id="{{ pid }}" data-title="{{ p.title_zh or p.title }}"
+                data-url-abs="{{ p.url_abs or '' }}" data-url-pdf="{{ p.url_pdf or '' }}"
+                title="修复原文 / PDF 链接" aria-label="修复原文 / PDF 链接"
+                class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-brand-600 hover:bg-brand-50">🔗</button>
+        <button data-resum="{{ pid }}" data-compact title="重新生成 AI 摘要" aria-label="重新生成 AI 摘要"
+                class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-brand-600 hover:bg-brand-50">🔄</button>
+        <button data-trash="{{ pid }}" title="移入回收站" aria-label="移入回收站"
+                class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50">🗑️</button>
+      </div>
+      {% if p.title_zh %}<div class="text-xs text-slate-400 mt-0.5">{{ p.title }}</div>{% endif %}
+      {% if p.authors_list %}
+      <div class="text-xs text-slate-500 mt-1.5">
+        {{ p.authors_list[:6]|join('、') }}{% if p.authors_list|length > 6 %} 等{% endif %}
+        {% if p.affiliations_list %} · {{ p.affiliations_list|join(' / ') }}{% endif %}
+      </div>
+      {% endif %}
+      <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
+        {% if p.source %}<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ p.source }}</span>{% endif %}
+        {% if p.published_day %}<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ p.published_day }}</span>{% endif %}
+        {% for c in (p.categories_list or [])[:4] %}
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ c }}</span>
+        {% endfor %}
+        {% if p.direction_name %}<span class="px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-medium">{{ p.direction_name }}</span>{% endif %}
+        {% for t in p.tags_list or [] %}
+        <a href="{{ base }}/library?filter=all&tag={{ t | urlencode }}"
+           class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium hover:bg-amber-100"
+           title="按此标签筛选文献库">🔍 {{ t }}</a>
+        {% endfor %}
+        {% for kw in p.matched_list or [] %}
+        <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">{{ kw }}</span>
+        {% endfor %}
+      </div>
+
+      {% if p.summary_zh %}
+      <div class="mt-3 bg-slate-50 rounded-lg p-3.5 text-sm leading-relaxed">
+        <div data-summary-for="{{ pid }}">{{ p.summary_zh }}</div>
+        {% if p.innovations_list %}
+        <ul class="mt-2.5 space-y-1 text-[13px]">
+          {% for inn in p.innovations_list %}
+          <li class="flex gap-1.5"><span class="text-brand-500 font-bold shrink-0">💡</span><span>{{ inn }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if p.relevance_note %}
+        <div class="mt-2 text-xs text-brand-600 flex gap-1.5"><span class="shrink-0">🎯</span>{{ p.relevance_note }}</div>
+        {% endif %}
+      </div>
+      {% elif p.abstract %}
+      <div class="mt-3 text-xs text-slate-400" data-summary-for="{{ pid }}">AI 摘要生成失败，可点「🔄 摘要」重试，或展开原文摘要查看</div>
+      {% else %}
+      <div class="mt-3 text-xs text-slate-400" data-summary-for="{{ pid }}">（无 AI 摘要，可点「🔄 摘要」生成）</div>
+      {% endif %}
+
+      {% if p.abstract %}
+      <details class="mt-3 group">
+        <summary class="text-xs text-slate-400 hover:text-slate-600 select-none"><span class="fold-icon">▶</span> 原始摘要</summary>
+        <p class="mt-2 text-[13px] text-slate-500 leading-relaxed">{{ p.abstract }}</p>
+      </details>
+      {% endif %}
+
+      <div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+        {% if p.url_abs %}<a href="{{ p.url_abs }}" target="_blank" data-source="{{ p.source or '' }}" class="card-link-abs text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">{{ 'arXiv' if p.source == 'arxiv' else '原文' }} ↗</a>{% endif %}
+        {% if p.url_pdf %}<a href="{{ p.url_pdf }}" target="_blank" class="card-link-pdf text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">PDF ↗</a>{% endif %}
+        <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-amber-100 text-amber-700 border-amber-300' if p.bookmarked else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
+                data-paper-id="{{ pid }}" data-field="bookmarked" data-value="{{ 'false' if p.bookmarked else 'true' }}">
+          {{ '★ 已收藏' if p.bookmarked else '☆ 收藏' }}
+        </button>
+        <button class="mark-btn text-xs px-2.5 py-1 rounded border {{ 'bg-emerald-100 text-emerald-700 border-emerald-300' if p.is_read else 'border-slate-200 text-slate-500 hover:bg-slate-50' }}"
+                data-paper-id="{{ pid }}" data-field="is_read" data-value="{{ 'false' if p.is_read else 'true' }}">
+          {{ '✓ 已读' if p.is_read else '○ 标为已读' }}
+        </button>
+        <button class="note-write-btn text-xs px-2.5 py-1 rounded border border-amber-200 text-amber-600 hover:bg-amber-50"
+                data-paper-id="{{ pid }}" data-title="{{ p.title_zh or p.title }}">
+          ✍️ 写笔记
+        </button>
+        <button class="read-btn text-xs px-2.5 py-1 rounded border border-brand-200 text-brand-600 hover:bg-brand-50"
+                data-paper-id="{{ pid }}" data-title="{{ (p.title_zh or p.title)[:40] }}" data-pdf="{{ p.url_pdf or '' }}">
+          💬 AI 陪读
+        </button>
+        <span class="inline-flex items-center gap-1 ml-1">
+          <span class="text-[10px] text-slate-400">我的评级</span>
+          {{ rating_stars(pid, p.rating) }}
+        </span>
+      </div>
+    </div>
   </div>
 </article>
 {%- endmacro %}

@@ -333,7 +333,7 @@ def report_paper_rows(report_id: int) -> list[dict]:
     rows = _query(
         "SELECT rp.*, p.title, p.title_zh, p.authors, p.affiliations, p.abstract, p.summary_zh,"
         " p.innovations, p.relevance_note, p.arxiv_id, p.doi, p.url_abs, p.url_pdf, p.categories,"
-        " p.published_at, p.source, m.bookmarked, m.is_read, m.rating"
+        " p.published_at, p.source, p.tags, m.bookmarked, m.is_read, m.rating"
         " FROM report_papers rp"
         " JOIN papers p ON p.id = rp.paper_id"
         " LEFT JOIN marks m ON m.paper_id = p.id"
@@ -647,7 +647,8 @@ def library_papers(
         }.get(sort, "COALESCE(m.rating, 0) DESC, m.updated_at DESC, p.first_seen_at DESC")
     dir_cond = " AND r.subscription_id = ?" if sub_id is not None else ""
     sql = (
-        "SELECT p.id, p.title, p.title_zh, p.summary_zh, p.innovations, p.url_abs, p.url_pdf,"
+        "SELECT p.id, p.title, p.title_zh, p.summary_zh, p.innovations, p.relevance_note,"
+        " p.authors, p.affiliations, p.abstract, p.categories, p.url_abs, p.url_pdf,"
         " p.published_at, p.source, p.tags, COALESCE(m.bookmarked, 0) AS bookmarked,"
         " COALESCE(m.is_read, 0) AS is_read, COALESCE(m.rating, 0) AS rating,"
         " (SELECT rp.direction_name FROM report_papers rp JOIN reports r ON r.id = rp.report_id"
@@ -730,13 +731,32 @@ def get_paper_card_row(paper_id: int | None = None, title: str | None = None) ->
     else:
         return None
     rows = _query(
-        "SELECT p.id, p.title, p.title_zh, p.summary_zh, p.url_abs, p.url_pdf, p.tags, p.published_at,"
+        "SELECT p.id, p.title, p.title_zh, p.summary_zh, p.innovations, p.relevance_note,"
+        " p.authors, p.affiliations, p.abstract, p.categories, p.source, p.url_abs, p.url_pdf,"
+        " p.tags, p.published_at,"
         " COALESCE(m.bookmarked, 0) AS bookmarked, COALESCE(m.is_read, 0) AS is_read,"
         " COALESCE(m.rating, 0) AS rating"
         f" FROM papers p LEFT JOIN marks m ON m.paper_id = p.id WHERE {cond} AND p.deleted_at IS NULL",
         (param,),
     )
     return dict(rows[0]) if rows else None
+
+
+def update_paper_urls(paper_id: int, url_abs: str | None, url_pdf: str | None) -> bool:
+    """原文失效后由用户手动修复链接；None 表示不改，空串表示清空。"""
+    sets, params = [], []
+    if url_abs is not None:
+        sets.append("url_abs=?")
+        params.append(url_abs.strip())
+    if url_pdf is not None:
+        sets.append("url_pdf=?")
+        params.append(url_pdf.strip())
+    if not sets:
+        return False
+    params.append(paper_id)
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE papers SET {', '.join(sets)} WHERE id=? AND deleted_at IS NULL", params)
+        return cur.rowcount > 0
 
 
 def search_papers(q: str, limit: int = 50) -> list[dict]:

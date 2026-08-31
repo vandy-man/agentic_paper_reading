@@ -78,6 +78,30 @@ async def home_alias():
 @router.get("/")
 async def home(request: Request):
     subs = store.list_subscriptions()
+    groups = []
+    for sub in subs:
+        if sub.id is None:
+            continue
+        reports = []
+        for rid in store.list_report_ids(sub.id):
+            rep = store.get_report(rid)
+            stats = loads(rep["stats"], {})
+            reports.append(
+                {
+                    "id": rid,
+                    "created_at": rep["created_at"],
+                    "period_start": rep["period_start"],
+                    "period_end": rep["period_end"],
+                    "count": stats.get("included", 0),
+                }
+            )
+        groups.append({"sub": sub, "reports": reports})
+    return templates.TemplateResponse(request, "home.html", {"groups": groups})
+
+
+@router.get("/subscriptions")
+async def subscriptions(request: Request):
+    subs = store.list_subscriptions()
     cards = []
     for sub in subs:
         latest_id = store.latest_report_id(sub.id) if sub.id else None
@@ -90,7 +114,7 @@ async def home(request: Request):
                 "status": pipeline.get_status(sub.id) if sub.id else {},
             }
         )
-    return templates.TemplateResponse(request, "home.html", {"cards": cards})
+    return templates.TemplateResponse(request, "subscriptions.html", {"cards": cards})
 
 
 @router.get("/subscriptions/new")
@@ -103,7 +127,7 @@ async def subscription_create(request: Request):
     form = await request.form()
     sub_id = store.create_subscription(_form_to_subscription(form))
     threading.Thread(target=pipeline.run_subscription, args=(sub_id,), daemon=True).start()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"{settings.base_path.rstrip('/')}/subscriptions", status_code=303)
 
 
 @router.get("/subscriptions/{sub_id}/edit")
@@ -122,13 +146,13 @@ async def subscription_update(request: Request, sub_id: int):
     updated = _form_to_subscription(await request.form(), sub_id=sub_id)
     updated.last_run_at = sub.last_run_at
     store.update_subscription(updated)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"{settings.base_path.rstrip('/')}/subscriptions", status_code=303)
 
 
 @router.post("/subscriptions/{sub_id}/delete")
 async def subscription_delete(sub_id: int):
     store.delete_subscription(sub_id)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"{settings.base_path.rstrip('/')}/subscriptions", status_code=303)
 
 
 @router.post("/api/subscriptions/{sub_id}/run")
@@ -197,6 +221,25 @@ async def mark(paper_id: int, payload: dict):
         rating=rating,
     )
     return result
+
+
+@router.post("/api/papers/{paper_id}/urls")
+async def paper_update_urls(paper_id: int, payload: dict):
+    """原文链接失效后，由用户手动修复原文 / PDF 链接。"""
+    def clean(v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = str(v).strip()
+        if v and not (v.startswith("http://") or v.startswith("https://")):
+            raise HTTPException(400, "链接必须以 http:// 或 https:// 开头")
+        return v
+
+    url_abs, url_pdf = clean(payload.get("url_abs")), clean(payload.get("url_pdf"))
+    if url_abs is None and url_pdf is None:
+        raise HTTPException(400, "没有要修改的链接")
+    if not store.update_paper_urls(paper_id, url_abs, url_pdf):
+        raise HTTPException(404)
+    return {"ok": True, "url_abs": url_abs, "url_pdf": url_pdf}
 
 
 @router.post("/api/papers/{paper_id}/resummarize")
@@ -760,7 +803,12 @@ async def research_detail(request: Request, task_id: int):
     for s in task["sources"]:
         row = store.get_paper_card_row(paper_id=s.get("paper_id"), title=s.get("title"))
         if row:
+            row["source_idx"] = s.get("idx")
             row["tags_list"] = loads(row["tags"], [])
+            row["authors_list"] = loads(row["authors"], [])
+            row["affiliations_list"] = loads(row["affiliations"], [])[:3]
+            row["categories_list"] = loads(row["categories"], [])
+            row["innovations_list"] = loads(row["innovations"], [])
             row["published_day"] = (row["published_at"] or "")[:10]
             cards.append(row)
         else:
@@ -799,6 +847,7 @@ async def report(request: Request, report_id: int):
         row["affiliations_list"] = loads(row["affiliations"], [])[:3]
         row["innovations_list"] = loads(row["innovations"], [])
         row["categories_list"] = loads(row["categories"], [])
+        row["tags_list"] = loads(row["tags"], [])
         row["matched_list"] = loads(row["matched_keywords"], [])
         row["published_day"] = (row["published_at"] or "")[:10]
     paper_by_id = {r["paper_id"]: r for r in rows}
@@ -836,27 +885,9 @@ async def report(request: Request, report_id: int):
 
 
 @router.get("/archive")
-async def archive(request: Request):
-    subs = store.list_subscriptions()
-    groups = []
-    for sub in subs:
-        if sub.id is None:
-            continue
-        reports = []
-        for rid in store.list_report_ids(sub.id):
-            rep = store.get_report(rid)
-            stats = loads(rep["stats"], {})
-            reports.append(
-                {
-                    "id": rid,
-                    "created_at": rep["created_at"],
-                    "period_start": rep["period_start"],
-                    "period_end": rep["period_end"],
-                    "count": stats.get("included", 0),
-                }
-            )
-        groups.append({"sub": sub, "reports": reports})
-    return templates.TemplateResponse(request, "archive.html", {"groups": groups})
+async def archive_alias():
+    # 相对跳转到首页（归档已并入首页）：经 code-server 与直连均正确
+    return RedirectResponse("./", status_code=307)
 
 
 def _lib_url(
@@ -910,6 +941,10 @@ async def library(
     if focus:
         # 单篇定位模式（笔记页 📄 跳转）：只展示这一篇，忽略筛选与分页
         focus["tags_list"] = loads(focus["tags"], [])
+        focus["authors_list"] = loads(focus["authors"], [])
+        focus["affiliations_list"] = loads(focus["affiliations"], [])[:3]
+        focus["categories_list"] = loads(focus["categories"], [])
+        focus["innovations_list"] = loads(focus["innovations"], [])
         focus["published_day"] = (focus["published_at"] or "")[:10]
         papers = [focus]
         total = 1
@@ -926,6 +961,9 @@ async def library(
         for p in papers:
             p["innovations_list"] = loads(p["innovations"], [])
             p["tags_list"] = loads(p["tags"], [])
+            p["authors_list"] = loads(p["authors"], [])
+            p["affiliations_list"] = loads(p["affiliations"], [])[:3]
+            p["categories_list"] = loads(p["categories"], [])
             p["published_day"] = (p["published_at"] or "")[:10]
 
     def url(

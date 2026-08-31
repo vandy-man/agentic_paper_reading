@@ -74,5 +74,35 @@
     </div>
   </div>
 </div>
+<div id="link-editor" class="hidden fixed inset-0 z-[65] bg-black/30 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg flex flex-col">
+    <div class="flex items-center gap-2 px-5 pt-4 pb-2">
+      <span class="text-lg">🔗</span>
+      <div class="flex-1 min-w-0">
+        <div class="font-bold text-sm">修复原文链接</div>
+        <div id="link-editor-paper" class="text-xs text-slate-400 truncate"></div>
+      </div>
+      <button id="link-editor-close" class="text-slate-400 hover:text-slate-600 text-xl leading-none px-2">×</button>
+    </div>
+    <div class="px-5 pb-4 space-y-3">
+      <p class="text-xs text-slate-500">原文失效时，粘贴你重新找到的链接（留空保持不变）。修复后卡片上的「原文 / PDF / AI 陪读 PDF 分屏」都会使用新链接。</p>
+      <label class="block">
+        <span class="text-xs font-medium text-slate-600">原文页（abs）链接</span>
+        <input id="link-editor-abs" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+               placeholder="https://arxiv.org/abs/xxxx.xxxxx 或期刊页面">
+      </label>
+      <label class="block">
+        <span class="text-xs font-medium text-slate-600">PDF 链接</span>
+        <input id="link-editor-pdf" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+               placeholder="https://…/paper.pdf">
+      </label>
+      <div id="link-editor-err" class="hidden text-xs text-rose-500"></div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="link-editor-cancel" class="border border-slate-200 text-slate-500 rounded-lg px-4 py-1.5 text-sm hover:bg-slate-50">取消</button>
+        <button id="link-editor-save" class="bg-brand-600 text-white rounded-lg px-5 py-1.5 text-sm font-medium hover:bg-brand-700">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
 <script src="{{ base }}/static/vendor/mermaid.min.js?v=1"></script>
 <script>if (window.mermaid) mermaid.initialize({ startOnLoad: false });</script><!-- 关掉自动扫描，全部由 drawMermaid 手动渲染 -->

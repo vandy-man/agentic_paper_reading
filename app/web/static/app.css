@@ -61,3 +61,7 @@ mark { background: #fde68a; padding: 0 1px; border-radius: 2px; }
   #print-root > div > * { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; }
   #print-root code { background: #e2e8f0; }
 }
+
+/* 优先阅读等锚点跳转：避开吸顶导航，目标卡片高亮 */
+article[id^="paper-"] { scroll-margin-top: 4.5rem; }
+article[id^="paper-"]:target { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }

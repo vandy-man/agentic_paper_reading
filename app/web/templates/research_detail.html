@@ -55,9 +55,11 @@
   <div class="space-y-3">
     {% for p in result.picks %}
     {% set s = (task.sources | selectattr('idx', 'equalto', p.idx) | list | first) if task.sources else none %}
+    {% set c = (cards | selectattr('source_idx', 'equalto', p.idx) | list | first) if cards else none %}
     <div class="text-[15px]">
       <span class="text-brand-600 font-medium">[{{ p.idx }}]</span>
-      {% if s and s.url %}<a href="{{ s.url }}" target="_blank" class="hover:underline">{{ s.title }}</a>
+      {% if c %}<a href="#paper-{{ c.id }}" class="hover:underline">{{ c.title_zh or c.title }}</a>
+      {% elif s and s.url %}<a href="{{ s.url }}" target="_blank" class="hover:underline">{{ s.title }}</a>
       {% elif s %}{{ s.title }}{% endif %}
       <span class="text-slate-500">—— {{ p.reason }}</span>
     </div>
