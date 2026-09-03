@@ -357,6 +357,32 @@ async def paper_chat_post(paper_id: int, payload: dict):
     }
 
 
+@router.post("/api/papers/{paper_id}/chat/append")
+async def paper_chat_append(paper_id: int, payload: dict):
+    """把前端构造好的问答（如「原文定位」的结果）写入会话，行为与正常提问一致。"""
+    if store.get_paper(paper_id) is None:
+        raise HTTPException(404)
+    msgs = [
+        {"role": m["role"], "content": str(m["content"])}
+        for m in (payload.get("messages") or [])
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")
+    ]
+    if not msgs:
+        raise HTTPException(400, "messages required")
+    session_id = payload.get("session_id")
+    if session_id:
+        messages = store.get_paper_chat(session_id) + msgs
+        store.save_paper_chat(session_id, messages)
+    else:
+        session_id = store.create_paper_chat(paper_id, msgs)
+        messages = msgs
+    return {
+        "session_id": session_id,
+        "sessions": store.list_paper_chats(paper_id),
+        "messages": messages,
+    }
+
+
 @router.post("/api/papers/{paper_id}/chat/stream")
 async def paper_chat_stream(paper_id: int, payload: dict):
     question = (payload.get("question") or "").strip()

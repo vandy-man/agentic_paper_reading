@@ -929,53 +929,47 @@ function bindReadPanel() {
   document.addEventListener("pointercancel", endDrag);
   window.addEventListener("blur", endDrag);
 
-  const extractEnglishPhrases = (text) => {
-    const out = [];
-    const re = /[A-Za-z][A-Za-z0-9\-]*(?:[ ][A-Za-z0-9][A-Za-z0-9\-]*)*/g;
-    let m;
-    while ((m = re.exec(text)) !== null && out.length < 8) {
-      if (m[0].replace(/[^A-Za-z]/g, "").length >= 4 && !out.includes(m[0])) out.push(m[0]);
-    }
-    // 中文总结里常见全大写缩写（GNN/CSR/LLM…）不够 4 个字母，单独收集；过短的（ID/GB）在搜索层被 ≥3 过滤
-    const reAc = /\b[A-Z][A-Z0-9]{1,7}\b/g;
-    while ((m = reAc.exec(text)) !== null && out.length < 12) {
-      if (!out.includes(m[0])) out.push(m[0]);
-    }
-    return out.sort((a, b) => b.length - a.length);
-  };
-
   let locating = false;
-  const locateInPdf = async (text) => {
+  // 划词→原文定位：不再跳 PDF，改为以聊天回答的形式给出原文对应段落
+  const locateAsAnswer = async (text) => {
     if (locating) return;
     locating = true;
+    const userMsg = { role: "user", content: `📄 原文定位：\n${text}` };
+    const replyMsg = { role: "assistant", content: "正在全文 AI 对齐定位（约 10-30 秒）…" };
+    history.push(userMsg, replyMsg);
+    render(history);
     try {
-      if (!splitOpen) refreshSplit();
-      showToast("正在定位原文…");
-      await pdfViewer.whenReady();
-      if (!pdfViewer.doc) { showToast("PDF 未加载，无法定位"); return; }
-      // 英文为主的划选（术语/缩写/英文句）先本地字面匹配，毫秒级且符合"查术语出现位置"的意图
-      const latin = (text.match(/[A-Za-z0-9]/g) || []).length;
-      const cjk = (text.match(/[一-龥]/g) || []).length;
-      let n = 0;
-      if (cjk === 0 || latin > cjk) n = pdfViewer.search(extractEnglishPhrases(text));
-      if (!n) {
-        // 默认路径：全文 AI 对齐——LLM 读论文全文（服务端长文分段并行），逐字引用对应原话后精确匹配
-        showToast("正在全文 AI 对齐定位（约 10-30 秒）…");
-        let quotes = [];
-        try {
-          const resp = await fetch(`${BASE}/api/papers/${paperId}/locate`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ q: text }),
-          });
-          if (resp.ok) quotes = (await resp.json()).quotes || [];
-        } catch {}
-        if (quotes.length) n = pdfViewer.search(quotes);
-      }
-      showToast(n ? `原文中找到 ${n} 处匹配，已跳到第 1 处（‹ › 切换）` : "原文中未找到匹配内容");
-    } finally {
-      locating = false;
+      const resp = await fetch(`${BASE}/api/papers/${paperId}/locate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: text }),
+      });
+      if (resp.status === 404) throw new Error("论文没有 PDF，无法读取原文");
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const quotes = (await resp.json()).quotes || [];
+      replyMsg.content = quotes.length
+        ? `在原文中找到 ${quotes.length} 处对应内容：\n${quotes.map((q, i) => `\n**${i + 1}.** ${q}`).join("")}`
+        : "在原文中没有找到与这段内容对应的文字。这段可能来自 AI 的概括改写，或对应原文中的图表/公式。";
+    } catch (err) {
+      replyMsg.content = `定位失败：${err.message}`;
     }
+    render(history);
+    // 与普通回答一致：写入会话持久化
+    try {
+      const resp = await fetch(`${BASE}/api/papers/${paperId}/chat/append`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, messages: [userMsg, replyMsg] }),
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        sessionId = d.session_id;
+        history = d.messages || history;
+        fillSessions(d.sessions || []);
+        render(history);
+      }
+    } catch { /* 持久化失败不影响本次展示 */ }
+    locating = false;
   };
 
   const DIAGRAM_BASE =
@@ -1451,7 +1445,7 @@ function bindReadPanel() {
     locateBtn?.addEventListener("click", () => {
       const text = window.getSelection().toString().trim();
       hideSel();
-      if (text && currentPdfUrl) locateInPdf(text);
+      if (text && currentPdfUrl) locateAsAnswer(text);
     });
     researchBtn?.addEventListener("click", () => {
       const text = window.getSelection().toString().trim();
