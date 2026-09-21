@@ -361,6 +361,31 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+// 首页归档：删除单期报告（论文保留在文献库）
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-report-del]");
+  if (!btn) return;
+  e.preventDefault();
+  if (!confirm("确定删除这期报告？论文本身不受影响，仍保留在文献库。")) return;
+  btn.disabled = true;
+  try {
+    const resp = await fetch(`${BASE}/api/reports/${btn.dataset.reportDel}`, { method: "DELETE" });
+    if (!resp.ok) throw new Error(resp.status);
+    const section = btn.closest("section");
+    btn.closest(".group")?.remove();
+    if (section) {
+      const left = section.querySelectorAll("[data-report-del]").length;
+      const cnt = section.querySelector("h2 span");
+      if (cnt) cnt.textContent = `${left} 期`;
+      if (!left) section.remove();
+    }
+    showToast("报告已删除 🗑️");
+  } catch (err) {
+    showToast("删除失败：" + err.message);
+    btn.disabled = false;
+  }
+});
+
 document.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-note-del]");
   if (!btn) return;

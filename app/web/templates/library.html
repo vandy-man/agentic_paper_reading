@@ -22,6 +22,7 @@
     {% for r in range(1, 6) %}
     <a href="{{ rating_urls[r] }}" class="px-2 py-1 rounded-md {{ 'bg-amber-500 text-white' if rating == r else 'bg-slate-100 text-amber-500 hover:bg-amber-100' }}">{{ '★' * r }}</a>
     {% endfor %}
+    <a href="{{ unrated_url }}" class="px-2.5 py-1 rounded-md font-medium {{ 'bg-slate-700 text-white' if rating == 0 else 'bg-slate-100 text-slate-500 hover:bg-slate-200' }}">未评级</a>
   </div>
   <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
     {% if tags %}
@@ -53,7 +54,7 @@
   {% if filter == 'trash' %}
   <p class="text-slate-500 mb-1">回收站是空的</p>
   <p class="text-sm text-slate-400">论文卡片上的 🗑️ 会把不想要的论文移到这里，可随时恢复或永久删除</p>
-  {% elif filter != 'all' or rating or sub or tag %}
+  {% elif filter != 'all' or rating is not none or sub or tag %}
   <p class="text-slate-500 mb-1">没有符合当前筛选的论文</p>
   <p class="text-sm text-slate-400">试试放宽星级、标签或订阅条件</p>
   {% else %}

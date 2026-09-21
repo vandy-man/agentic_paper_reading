@@ -1,16 +1,17 @@
 # Agentic Paper Reading
 
-本地论文订阅 + 每日报告平台。创建订阅（数据源 / 频次 / 关注方向），系统自动抓取 arXiv 与 OpenAlex，去重、按相关度评分、LLM 生成中文解读，产出可在浏览器浏览的 HTML 报告。
+本地论文订阅 + 每日报告平台。创建订阅（数据源 / 频次 / 关注方向），系统自动抓取 arXiv、OpenAlex 与微信公众号文章，去重、按相关度评分、LLM 生成中文解读，产出可在浏览器浏览的 HTML 报告。
 
 ## 功能
 
-- **订阅管理**：名称、数据源（arXiv / OpenAlex / 双源）、频次（每天 / 每周指定日 / 每 N 天）、多个关注方向（方向名 + 英文关键词 + arXiv 分类 + OpenAlex topic id）
+- **订阅管理**：名称、数据源（arXiv / OpenAlex / 微信公众号，多选组合）、频次（每天 / 每周指定日 / 每 N 天）、多个关注方向（方向名 + 英文关键词 + arXiv 分类 + OpenAlex topic id）
 - **每日报告**：统计概览 → AI 精选亮点 → 按方向分组的论文卡片（中文标题、AI 摘要、创新点、相关度评分与命中关键词、原始摘要折叠）
 - **相关度评分**：可解释规则 —— 标题关键词命中 ×15 + 摘要命中 ×5（上限 80）+ 分类匹配 +20（arXiv 分类或 OpenAlex topic）；阈值可在订阅中调整（建议 30-50）
 - **自然语言描述方向**：每个方向可用中文描述关注点，点「AI 生成检索方案」自动产出关键词 / arXiv 类目 / OpenAlex topic（topic 名经 OpenAlex API 解析成 ID，防编造），生成结果可手动微调；描述同时用于 LLM 复判与精选时理解意图。不填描述则完全走规则化配置
 - **LLM 辅助召回**：关键词自动扩词（同义词/变体，每方向缓存 7 天，只进查询不影响评分）；规则分 20~阈值的边缘论文批量交 LLM 复判，相关者入选并带「AI复判」标签
 - **检索策略**：arXiv 第 1 个类目为主类目配全量词表、其余类目只配基础关键词；OpenAlex 关键词检索之外可按 topic 全量拉取（非英文标题自动过滤），本地评分/复判收口
-- **去重**：arXiv ID > DOI > 标题指纹 三级 canonical key，跨源合并、跨期不重复
+- **去重**：arXiv ID > DOI > 标题指纹 三级 canonical key，跨源合并、跨期不重复（中文标题指纹兼容 CJK）
+- **微信公众号源**：经搜狗微信搜索检索公众号文章（检索词由 LLM 按方向生成微信风格热词组合，缓存 7 天——搜狗按相关度排序，热点表达才命中的近期文章，学术词只会翻出旧文），解析真实 mp.weixin.qq.com 链接与发布时间；命中文章一律送 AI 复判相关性后再入报告。数据源为 adapter 架构（`app/fetchers/__init__.py` 注册表），新增来源实现 `fetch()` 并登记即可
 - **历史归档**：全部报告按订阅归档可回看，含近 30 天数量趋势与高频关键词
 - **全文检索**：SQLite FTS5（trigram 分词，支持中文），覆盖标题 / 摘要 / AI 摘要 / 作者
 - **回收站**：论文卡片上一键移入回收站（报告页/文献库均隐藏且不再进新报告），文献库回收站页签可恢复或一键清空（永久删除）
@@ -47,7 +48,7 @@ PORT=8800 ./start_vscode_proxy.sh --bg   # 自定义端口
 
 调用方式与 treasure_bowl 一致：从 `config.json` 的 `providers` 注册表解析渠道
 （本仓库 `config.json` 优先，否则复用 `../treasure_bowl/config.json` 的 zai/GLM 渠道），
-默认模型按 `glm-5.3 > glm-5.2 > glm-5.1 > glm-4.5` 选取；baseUrl 含 `anthropic`/`claude`
+默认模型按 `glm-5.2 > glm-5.1 > glm-4.5` 选取；baseUrl 含 `anthropic`/`claude`
 走 Anthropic 协议，否则走 OpenAI chat.completions 协议；GLM 输出中的 `<think>` 块会自动剥离。
 找不到注册表时回退 `ANTHROPIC_*` 环境变量。可用 `APR_` 前缀环境变量强制覆盖：
 
@@ -70,7 +71,7 @@ uv run python -m app.core.pipeline list                # 列出订阅
 app/
 ├── main.py            # FastAPI 入口（lifespan: 建表 + 启动调度器）
 ├── scheduler.py       # APScheduler，每分钟检查到期订阅
-├── fetchers/          # arxiv.py（官方 API）/ openalex.py（REST）
+├── fetchers/          # adapter 注册表：arxiv.py（官方 API）/ openalex.py（REST）/ weixin.py（搜狗微信搜索）
 ├── core/
 │   ├── pipeline.py    # 抓取→去重→评分→LLM→入库→建报告
 │   ├── dedup.py       # canonical key 合并

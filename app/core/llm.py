@@ -79,6 +79,24 @@ EXPAND_PROMPT = """研究方向：{name}
 （如单独的 agent、model）。不要与已有关键词重复（忽略大小写）。
 输出 JSON：{{"terms": ["phrase one", "phrase two", ...]}}"""
 
+WEIXIN_QUERIES_SYSTEM = (
+    "你是微信公众号内容运营专家，熟悉公众号文章标题的常用热词表达。你只输出一个合法的 JSON 对象"
+    "（不要 markdown 代码块、不要多余文字）。"
+)
+
+WEIXIN_QUERIES_PROMPT = """研究方向：{name}
+
+方向描述：{description}
+
+学术关键词：{keywords}
+
+请生成最多 {n} 个用于搜狗微信搜索的检索词，目标是命中公众号最近 1-2 天发布的文章。要求：
+- 用公众号作者标题里的口语化/热词表达，不要学术术语的直译
+- 优先组合当下热门词（如 AI、大模型、智能体、Agent、DeepSeek 等适用者），热点词+领域词的组合效果好
+- 每个检索词 2-4 个词，中文为主，可含少量英文
+- 多样化：覆盖方向的不同侧面，不要互相只有一字之差
+输出 JSON：{{"queries": ["热词组合一", "热词组合二", ...]}}"""
+
 DRAFT_SYSTEM = (
     "你是一位学术检索规划专家。你只输出一个合法的 JSON 对象（不要 markdown 代码块、不要多余文字）。"
 )
@@ -118,7 +136,8 @@ RESEARCH_SYNTH_PROMPT = """调研问题：{question}
 {items}
 
 请完成两件事：
-1. brief：针对调研问题的中文简报（300-800 字），分点回答问题（用 1. 2. 3. 编号），综合多篇文献的观点，
+1. brief：针对调研问题的中文简报（300-800 字），分点回答问题（用 1. 2. 3. 编号），
+   每个编号点必须独占一行（编号前有换行符 \n），综合多篇文献的观点，
    在相应结论后标注来源序号（如 [1][3]）。如文献不足以回答，明确指出并给出目前能确定的部分。
 2. picks：从文献中挑出最值得优先阅读的 4-8 篇，每篇一句话说明推荐理由。
 
@@ -172,7 +191,7 @@ _CONFIG_PATHS = (
     _PROJECT_ROOT / "config.json",
     _PROJECT_ROOT.parent / "treasure_bowl" / "config.json",
 )
-_DEFAULT_MODEL_PREFERENCE = ("glm-5.3", "glm-5.2", "glm-5.1", "glm-4.5")
+_DEFAULT_MODEL_PREFERENCE = ("glm-5.2", "glm-5.1", "glm-4.5")
 _ENV_SUB_RE = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
 # GLM 思考模型的输出可能夹带 <think> 块，先剥掉再解析 JSON（参考 treasure_bowl openai.ts）
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.IGNORECASE | re.DOTALL)
@@ -247,7 +266,7 @@ def _load_providers() -> list[dict]:
 
 
 def _resolve_provider() -> dict:
-    """Returns {model, base_url, api_key}; registry 首选含 glm-5.3 的 provider（同 factory 默认序）。"""
+    """Returns {model, base_url, api_key}; registry 首选含 glm-5.2 的 provider（同 factory 默认序）。"""
     providers = _load_providers()
     if providers:
         provider = providers[0]
@@ -259,7 +278,7 @@ def _resolve_provider() -> dict:
         model_ids = [m.get("id") for m in provider.get("models", [])]
         model = settings.llm_model or next(
             (mid for mid in _DEFAULT_MODEL_PREFERENCE if mid in model_ids),
-            model_ids[0] if model_ids else "glm-5.3",
+            model_ids[0] if model_ids else "glm-5.2",
         )
         base_url = settings.llm_base_url or _subst_env(provider.get("baseUrl") or "")
         api_key = settings.llm_auth_token or _subst_env(provider.get("apiKey") or "")
@@ -493,6 +512,23 @@ class LLM:
                 terms.append(t)
         return terms[:n]
 
+    def weixin_queries(self, name: str, keywords: list[str], n: int = 10, description: str = "") -> list[str]:
+        result = self.chat_json(
+            WEIXIN_QUERIES_SYSTEM,
+            WEIXIN_QUERIES_PROMPT.format(
+                name=name,
+                description=description.strip() or "(无)",
+                keywords=", ".join(keywords) or "(无)",
+                n=n,
+            ),
+        )
+        queries = []
+        for q in (result or {}).get("queries") or []:
+            q = str(q).strip()
+            if q and q not in queries and len(q) <= 30:
+                queries.append(q)
+        return queries[:n]
+
     def draft_search_profile(self, description: str) -> dict | None:
         """自然语言描述 → 检索方案（关键词/类目/topic 名）。topic id 由调用方经 OpenAlex API 解析。"""
         result = self.chat_json(DRAFT_SYSTEM, DRAFT_PROMPT.format(description=description.strip()))
@@ -518,7 +554,7 @@ class LLM:
         return queries[:6]
 
     def locate_align(self, selection: str, paper_text: str, title: str = "") -> list[str]:
-        # glm-5.3 是思考模型，token 上限太低会被推理耗尽导致正文为空，需给足余量
+        # GLM 思考模型 token 上限太低会被推理耗尽导致正文为空，需给足余量
         result = self.chat_json(
             LOCATE_SYSTEM,
             LOCATE_ALIGN_PROMPT.format(

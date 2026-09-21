@@ -15,11 +15,13 @@
   <div class="grid md:grid-cols-2 gap-4">
     <div>
       <label class="block text-sm font-medium mb-1">数据来源</label>
-      <select name="source" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
-        <option value="both" {{ 'selected' if sub and sub.source == 'both' }}>arXiv + OpenAlex（推荐）</option>
-        <option value="arxiv" {{ 'selected' if sub and sub.source == 'arxiv' }}>仅 arXiv</option>
-        <option value="openalex" {{ 'selected' if sub and sub.source == 'openalex' }}>仅 OpenAlex</option>
-      </select>
+      <div class="flex flex-wrap gap-2">
+        {% for opt in source_options %}
+        <label class="flex items-center gap-1.5 border border-slate-300 rounded-lg px-3 py-2 cursor-pointer text-sm {{ 'bg-brand-50 border-brand-300 text-brand-700' if opt.checked else 'bg-white text-slate-600 hover:bg-slate-50' }}">
+          <input type="checkbox" name="source" value="{{ opt.name }}" class="accent-brand-600" {{ 'checked' if opt.checked }}>{{ opt.label }}
+        </label>
+        {% endfor %}
+      </div>
     </div>
     <div>
       <label class="block text-sm font-medium mb-1">运行频次</label>

@@ -6,8 +6,7 @@ from datetime import datetime, timedelta
 from app.config import settings
 from app.core import dedup, scoring, store
 from app.core.llm import LLM
-from app.fetchers import arxiv as arxiv_fetcher
-from app.fetchers import openalex as openalex_fetcher
+from app.fetchers import resolve_sources, source_names
 from app.models import FetchedPaper, ScoredPaper
 
 _locks: dict[int, threading.Lock] = {}
@@ -63,22 +62,22 @@ def _run(sub_id: int) -> int | None:
         return None
 
     llm = LLM()
-    expansions = _expand_keywords(llm, sub_id, sub.directions, now)
+    expansions = _expand_keywords(llm, sub_id, sub.directions, now, want_weixin="weixin" in source_names(sub.source))
 
     fetched: list[FetchedPaper] = []
-    if sub.source in ("arxiv", "both"):
-        fetched += arxiv_fetcher.fetch(sub.directions, start, now, expansions=expansions)
-    if sub.source in ("openalex", "both"):
-        fetched += openalex_fetcher.fetch(sub.directions, start, now, expansions=expansions)
+    for adapter in resolve_sources(sub.source):
+        fetched += adapter.fetch(sub.directions, start, now, expansions=expansions)
 
     unique = dedup.merge_duplicates(fetched)
     already_reported = store.reported_keys_for_subscription(sub_id)
+    already_reported_titles = store.reported_titles_for_subscription(sub_id)
 
     scored: list[ScoredPaper] = []
     borderline: list[ScoredPaper] = []
     for paper in unique:
         key = dedup.canonical_key(paper)
-        if key in already_reported:
+        tkey = dedup.title_key(paper.title)
+        if key in already_reported or (tkey and tkey in already_reported_titles):
             continue
         result = scoring.score_paper(paper, sub.directions)
         if result is None:
@@ -93,7 +92,9 @@ def _run(sub_id: int) -> int | None:
         )
         if score >= sub.score_threshold:
             scored.append(sp)
-        elif score >= 20:  # 类目匹配但关键词弱（如标题不含领域词的工业报告），交给 LLM 复判
+        elif score >= 20 or scoring.is_search_driven(paper.source):
+            # 类目匹配但关键词弱，或搜索驱动来源（公众号按方向衍生的热词检索命中）：
+            # 相关性交给 LLM 复判把关
             borderline.append(sp)
     scored.sort(key=lambda s: (-s.score, -(s.paper.published_at.timestamp() if s.paper.published_at else 0)))
 
@@ -109,6 +110,12 @@ def _run(sub_id: int) -> int | None:
     for rank, sp in enumerate(selected, start=1):
         key = dedup.canonical_key(sp.paper)
         existing = store.get_paper_by_key(key)
+        if existing is None:
+            same = store.find_paper_by_title(sp.paper.title)
+            if same is not None:
+                # 同题不同 DOI/arXiv 变体（期刊 DOI 与 Zenodo 版本等）：并入已有论文
+                existing = same
+                key = same["canonical_key"]
         if existing is not None and existing["deleted_at"]:
             continue  # 已丢进回收站的论文不再进任何报告
         paper_id, _created = store.upsert_paper(sp.paper, key)
@@ -181,8 +188,11 @@ def _directions_brief(directions) -> str:
     return "；".join(parts) or "(未设置方向)"
 
 
-def _expand_keywords(llm: LLM, sub_id: int, directions, now: datetime) -> dict[str, list[str]]:
-    """LLM 自动扩词（每方向缓存 7 天）：扩词只并入检索查询，不参与评分与命中展示。"""
+def _expand_keywords(llm: LLM, sub_id: int, directions, now: datetime, want_weixin: bool = False) -> dict[str, list[str]]:
+    """LLM 自动扩词（每方向缓存 7 天）：扩词只并入检索查询，不参与评分与命中展示。
+
+    want_weixin 时额外为每方向生成微信公众号热词查询，缓存键为 "weixin::<方向名>"。
+    """
     out: dict[str, list[str]] = {}
     for d in directions:
         cached = store.get_keyword_expansion(sub_id, d.name)
@@ -196,6 +206,21 @@ def _expand_keywords(llm: LLM, sub_id: int, directions, now: datetime) -> dict[s
         elif cached and cached["terms"]:
             out[d.name] = cached["terms"]  # 过期缓存也好过没有
         print(f"[pipeline] keyword expansion '{d.name}': {len(out.get(d.name, []))} terms")
+
+        if not want_weixin:
+            continue
+        wk = f"weixin::{d.name}"
+        cached_q = store.get_keyword_expansion(sub_id, wk)
+        if cached_q and cached_q["terms"] and cached_q["updated_at"] and (now - cached_q["updated_at"]).days < 7:
+            out[wk] = cached_q["terms"]
+            continue
+        queries = llm.weixin_queries(d.name, d.keywords, description=d.description) if llm.available else []
+        if queries:
+            store.set_keyword_expansion(sub_id, wk, queries)
+            out[wk] = queries
+        elif cached_q and cached_q["terms"]:
+            out[wk] = cached_q["terms"]
+        print(f"[pipeline] weixin queries '{d.name}': {len(out.get(wk, []))}")
     return out
 
 
@@ -259,6 +284,8 @@ def _pick_highlights(llm: LLM, selected: list[ScoredPaper], paper_ids: list[int]
     items = []
     for i, sp in enumerate(selected[:12]):
         existing = store.get_paper_by_key(dedup.canonical_key(sp.paper))
+        if existing is None:
+            existing = store.find_paper_by_title(sp.paper.title)
         summary_zh = existing["summary_zh"] if existing else None
         title_zh = existing["title_zh"] if existing else None
         items.append({"idx": i, "title": sp.paper.title, "title_zh": title_zh, "summary_zh": summary_zh, "score": sp.score})

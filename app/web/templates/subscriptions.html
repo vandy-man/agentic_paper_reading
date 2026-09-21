@@ -32,9 +32,7 @@
         <a href="{{ base }}/subscriptions/{{ sub.id }}/edit" class="font-bold text-lg hover:text-brand-600">{{ sub.name }}</a>
         {% endif %}
         <div class="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
-          <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-            {% if sub.source == 'both' %}arXiv + OpenAlex{% elif sub.source == 'arxiv' %}arXiv{% else %}OpenAlex{% endif %}
-          </span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">{{ card.source_label }}</span>
           <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
             {% if sub.frequency.kind == 'daily' %}每天 {{ sub.frequency.time }}{% elif sub.frequency.kind == 'weekly' %}每周{{ sub.frequency.weekdays|map('string')|join('/') }} {{ sub.frequency.time }}{% else %}每 {{ sub.frequency.n_days }} 天 {{ sub.frequency.time }}{% endif %}
           </span>

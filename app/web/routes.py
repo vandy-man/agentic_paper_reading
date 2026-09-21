@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -19,6 +19,8 @@ from app.core.llm import LLM
 from app.db import loads
 from app.fetchers import arxiv as arxiv_fetcher
 from app.fetchers import openalex as openalex_fetcher
+from app import fetchers as fetchers_pkg
+from app.fetchers import SOURCE_LABELS, source_label
 from app.models import Direction, Frequency, Subscription
 
 router = APIRouter()
@@ -49,6 +51,18 @@ def _parse_directions(form) -> list[Direction]:
     return directions
 
 
+def _source_options(sub) -> list[dict]:
+    """表单数据源多选框：[(name, label, checked)]；旧值 both 展开为 arxiv+openalex。"""
+    names = fetchers_pkg.LEGACY_SOURCE.get(sub.source, None) if sub else None
+    if names is None:
+        raw = (sub.source if sub else "") or ""
+        names = [s.strip() for s in raw.split(",") if s.strip()] or ["arxiv", "openalex"]
+    return [
+        {"name": n, "label": fetchers_pkg.SOURCE_LABELS.get(n, n), "checked": n in names}
+        for n in fetchers_pkg.ADAPTERS
+    ]
+
+
 def _form_to_subscription(form, sub_id: int | None = None) -> Subscription:
     weekdays = [int(w) for w in form.getlist("freq_weekdays") if w.isdigit()]
     frequency = Frequency(
@@ -57,10 +71,12 @@ def _form_to_subscription(form, sub_id: int | None = None) -> Subscription:
         weekdays=weekdays or [0],
         n_days=max(1, int(form.get("freq_n_days") or 2)),
     )
+    known = set(fetchers_pkg.ADAPTERS)
+    srcs = [s for s in form.getlist("source") if s in known]
     return Subscription(
         id=sub_id,
         name=(form.get("name") or "").strip() or "未命名订阅",
-        source=form.get("source") or "both",
+        source=",".join(srcs) or "arxiv,openalex",
         frequency=frequency,
         directions=_parse_directions(form),
         score_threshold=max(0, int(form.get("score_threshold") or 35)),
@@ -78,12 +94,33 @@ async def home_alias():
 @router.get("/")
 async def home(request: Request):
     subs = store.list_subscriptions()
+    current = dict(request.query_params)
+    per_page = 8
     groups = []
     for sub in subs:
         if sub.id is None:
             continue
+        ids = store.list_report_ids(sub.id)
+
+        def page_url(p: int, sub_id: int = sub.id, cur: dict = current) -> str:
+            # 翻某一组的页时保留其它组的页码参数
+            params = dict(cur)
+            key = f"p{sub_id}"
+            if p > 1:
+                params[key] = str(p)
+            else:
+                params.pop(key, None)
+            qs = urlencode(params)
+            return f"{settings.base_path.rstrip('/')}/" + (f"?{qs}" if qs else "")
+
+        try:
+            page = max(1, int(current.get(f"p{sub.id}", 1)))
+        except (TypeError, ValueError):
+            page = 1
+        pages = max(1, -(-len(ids) // per_page))
+        page = min(page, pages)
         reports = []
-        for rid in store.list_report_ids(sub.id):
+        for rid in ids[(page - 1) * per_page : (page - 1) * per_page + per_page]:
             rep = store.get_report(rid)
             stats = loads(rep["stats"], {})
             reports.append(
@@ -95,7 +132,20 @@ async def home(request: Request):
                     "count": stats.get("included", 0),
                 }
             )
-        groups.append({"sub": sub, "reports": reports})
+        page_nums = _page_window(page, pages)
+        groups.append(
+            {
+                "sub": sub,
+                "reports": reports,
+                "total": len(ids),
+                "page": page,
+                "pages": pages,
+                "page_nums": page_nums,
+                "page_urls": {n: page_url(n) for n in page_nums if n != "…"},
+                "prev_url": page_url(max(1, page - 1)),
+                "next_url": page_url(min(pages, page + 1)),
+            }
+        )
     return templates.TemplateResponse(request, "home.html", {"groups": groups})
 
 
@@ -112,6 +162,7 @@ async def subscriptions(request: Request):
                 "latest_report_id": latest_id,
                 "next_run": due,
                 "status": pipeline.get_status(sub.id) if sub.id else {},
+                "source_label": source_label(sub.source),
             }
         )
     return templates.TemplateResponse(request, "subscriptions.html", {"cards": cards})
@@ -119,7 +170,7 @@ async def subscriptions(request: Request):
 
 @router.get("/subscriptions/new")
 async def subscription_new(request: Request):
-    return templates.TemplateResponse(request, "sub_form.html", {"sub": None})
+    return templates.TemplateResponse(request, "sub_form.html", {"sub": None, "source_options": _source_options(None)})
 
 
 @router.post("/subscriptions/new")
@@ -135,7 +186,7 @@ async def subscription_edit(request: Request, sub_id: int):
     sub = store.get_subscription(sub_id)
     if sub is None:
         raise HTTPException(404)
-    return templates.TemplateResponse(request, "sub_form.html", {"sub": sub})
+    return templates.TemplateResponse(request, "sub_form.html", {"sub": sub, "source_options": _source_options(sub)})
 
 
 @router.post("/subscriptions/{sub_id}/edit")
@@ -820,11 +871,21 @@ async def research_list(request: Request):
     )
 
 
+_BRIEF_NUM_BREAK = re.compile(r"([。！？；])\s*(?=(?:\d{1,2}|[一二三四五六七八九十]{1,3})[.、．](?!\d))")
+
+
+def _format_brief(brief: str) -> str:
+    # LLM 有时把编号点挤在一行：句末标点后跟编号标记时补换行（排除 3.5 这类小节号）
+    return _BRIEF_NUM_BREAK.sub(r"\1\n", brief or "")
+
+
 @router.get("/research/{task_id}")
 async def research_detail(request: Request, task_id: int):
     task = store.get_research_task(task_id)
     if task is None:
         raise HTTPException(404)
+    if isinstance(task["result"], dict) and task["result"].get("brief"):
+        task["result"]["brief"] = _format_brief(task["result"]["brief"])
     cards, missing = [], []
     for s in task["sources"]:
         row = store.get_paper_card_row(paper_id=s.get("paper_id"), title=s.get("title"))
@@ -916,6 +977,13 @@ async def archive_alias():
     return RedirectResponse("./", status_code=307)
 
 
+@router.delete("/api/reports/{report_id}")
+async def report_delete(report_id: int):
+    if not store.delete_report(report_id):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
 def _lib_url(
     filter_: str,
     rating: int | None,
@@ -925,7 +993,7 @@ def _lib_url(
     page: int = 1,
 ) -> str:
     params = [f"filter={filter_}"]
-    if rating:
+    if rating is not None:
         params.append(f"rating={rating}")
     if sub:
         params.append(f"sub={sub}")
@@ -959,7 +1027,7 @@ async def library(
     paper: int | None = None,
 ):
     which = filter if filter in ("all", "bookmarked", "rated", "trash") else "all"
-    rating = rating if rating in (1, 2, 3, 4, 5) else None
+    rating = rating if rating in (0, 1, 2, 3, 4, 5) else None
     if sort not in ("rating", "marked", "published"):
         sort = "rating" if which in ("bookmarked", "rated") else "published"
     per_page = 20
@@ -1029,6 +1097,7 @@ async def library(
             "tab_urls": {f: url(f=f) for f in ("all", "bookmarked", "rated", "trash")},
             "rating_clear_url": url(r=None),
             "rating_urls": {r: (url(r=None) if r == rating else url(r=r)) for r in range(1, 6)},
+            "unrated_url": url(r=None) if rating == 0 else url(r=0),
             "sort_urls": {k: url(so=k) for k in ("rating", "marked", "published")},
             "sub_clear_url": url(s=None),
             "sub_urls": {sid: (url(s=None) if sid == sub else url(s=sid)) for sid, _ in subs},

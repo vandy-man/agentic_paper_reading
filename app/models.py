@@ -4,7 +4,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 FrequencyKind = Literal["daily", "weekly", "every_n_days"]
-SourceKind = Literal["arxiv", "openalex", "both"]
 
 
 class Direction(BaseModel):
@@ -49,7 +48,8 @@ class Frequency(BaseModel):
 class Subscription(BaseModel):
     id: int | None = None
     name: str
-    source: SourceKind = "both"
+    # 逗号分隔的数据源 adapter 名（arxiv/openalex/weixin），"both" 为旧值的兼容写法
+    source: str = "both"
     frequency: Frequency = Field(default_factory=Frequency)
     directions: list[Direction] = Field(default_factory=list)
     score_threshold: int = 35
@@ -71,6 +71,8 @@ class FetchedPaper(BaseModel):
     categories: list[str] = Field(default_factory=list)
     published_at: datetime | None = None
     source: str
+    # 命中的检索词（如公众号文章按关键词搜到）：作为相关性保底证据参与评分
+    search_terms: list[str] = Field(default_factory=list)
 
 
 class ScoredPaper(BaseModel):

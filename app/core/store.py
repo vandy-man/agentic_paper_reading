@@ -160,6 +160,75 @@ def get_paper_by_key(canonical_key: str):
     return rows[0] if rows else None
 
 
+def find_paper_by_title(title: str):
+    """按规范化标题匹配已有论文（含回收站行）：同文不同 DOI/arXiv 变体跨批次归并用。"""
+    from app.core import dedup
+
+    norm = dedup.normalize_title(title)
+    if len(norm) < 8:
+        return None
+    for row in _query("SELECT * FROM papers"):
+        if dedup.normalize_title(row["title"] or "") == norm:
+            return row
+    return None
+
+
+def merge_duplicate_papers(keeper_id: int, dup_id: int) -> bool:
+    """把重复收录的 dup 行并入 keeper：补空字段、迁移引用，然后删除 dup 行（FTS 由触发器清理）。"""
+    with connect() as conn:
+        keeper = conn.execute("SELECT * FROM papers WHERE id=?", (keeper_id,)).fetchone()
+        dup = conn.execute("SELECT * FROM papers WHERE id=?", (dup_id,)).fetchone()
+        if keeper is None or dup is None or keeper_id == dup_id:
+            return False
+
+        sets, params = [], []
+        for field in ("doi", "arxiv_id", "url_abs", "url_pdf", "title_zh", "summary_zh",
+                      "innovations", "relevance_note", "published_at"):
+            if keeper[field] in (None, "") and dup[field] not in (None, ""):
+                sets.append(f"{field}=?")
+                params.append(dup[field])
+        if (dup["abstract"] or "") and len(dup["abstract"]) > len(keeper["abstract"] or ""):
+            sets.append("abstract=?")
+            params.append(dup["abstract"])
+        for json_field in ("authors", "affiliations", "categories", "tags"):
+            base = loads(keeper[json_field], [])
+            extra = loads(dup[json_field], [])
+            union = base + [x for x in extra if x not in base]
+            if union != base:
+                sets.append(f"{json_field}=?")
+                params.append(json.dumps(union, ensure_ascii=False))
+        if sets:
+            params.append(keeper_id)
+            conn.execute(f"UPDATE papers SET {', '.join(sets)} WHERE id=?", params)
+
+        if conn.execute("SELECT 1 FROM marks WHERE paper_id=?", (keeper_id,)).fetchone() is None:
+            conn.execute(
+                "UPDATE marks SET paper_id=?, updated_at=datetime('now','localtime') WHERE paper_id=?",
+                (keeper_id, dup_id),
+            )
+        for table in ("paper_chats", "notes"):
+            conn.execute(f"UPDATE {table} SET paper_id=? WHERE paper_id=?", (keeper_id, dup_id))
+
+        for row in conn.execute(
+            "SELECT DISTINCT report_id FROM report_papers WHERE paper_id=?", (dup_id,)
+        ).fetchall():
+            clash = conn.execute(
+                "SELECT 1 FROM report_papers WHERE report_id=? AND paper_id=?", (row["report_id"], keeper_id)
+            ).fetchone()
+            if clash is not None:
+                conn.execute(
+                    "DELETE FROM report_papers WHERE report_id=? AND paper_id=?", (row["report_id"], dup_id)
+                )
+            else:
+                conn.execute(
+                    "UPDATE report_papers SET paper_id=? WHERE report_id=? AND paper_id=?",
+                    (keeper_id, row["report_id"], dup_id),
+                )
+
+        conn.execute("DELETE FROM papers WHERE id=?", (dup_id,))
+        return True
+
+
 def missing_summary_paper_ids() -> list[int]:
     rows = _query("SELECT id FROM papers WHERE summary_zh IS NULL AND deleted_at IS NULL")
     return [r["id"] for r in rows]
@@ -241,6 +310,25 @@ def reported_keys_for_subscription(sub_id: int) -> set[str]:
     return {r["canonical_key"] for r in rows}
 
 
+def reported_titles_for_subscription(sub_id: int) -> set[str]:
+    """该订阅已报告过的标题指纹集合：同题不同 DOI 变体不再重复进报告。"""
+    from app.core import dedup
+
+    rows = _query(
+        "SELECT DISTINCT p.title FROM report_papers rp"
+        " JOIN reports r ON r.id = rp.report_id"
+        " JOIN papers p ON p.id = rp.paper_id"
+        " WHERE r.subscription_id = ?",
+        (sub_id,),
+    )
+    keys = set()
+    for r in rows:
+        tkey = dedup.title_key(r["title"] or "")
+        if tkey:
+            keys.add(tkey)
+    return keys
+
+
 def get_keyword_expansion(sub_id: int, direction_name: str) -> dict | None:
     rows = _query(
         "SELECT terms, updated_at FROM keyword_expansions WHERE subscription_id=? AND direction_name=?",
@@ -316,6 +404,14 @@ def list_report_ids(sub_id: int) -> list[int]:
         "SELECT id FROM reports WHERE subscription_id=? ORDER BY created_at DESC, id DESC", (sub_id,)
     )
     return [r["id"] for r in rows]
+
+
+def delete_report(report_id: int) -> bool:
+    """删除单期报告（含 report_papers 明细）；论文本身保留在文献库。"""
+    with connect() as conn:
+        conn.execute("DELETE FROM report_papers WHERE report_id=?", (report_id,))
+        cur = conn.execute("DELETE FROM reports WHERE id=?", (report_id,))
+        return cur.rowcount > 0
 
 
 def prev_next_report(report_id: int) -> tuple[int | None, int | None]:
@@ -677,8 +773,11 @@ def _library_conditions(
             where.append("m.rating > 0")
     params: list = []
     if rating is not None:
-        where.append("m.rating = ?")
-        params.append(rating)
+        if rating == 0:
+            where.append("COALESCE(m.rating, 0) = 0")
+        else:
+            where.append("m.rating = ?")
+            params.append(rating)
     if tag:
         where.append("p.tags LIKE ?")
         params.append(f'%"{tag}"%')

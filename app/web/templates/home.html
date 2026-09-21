@@ -21,20 +21,37 @@
 <section class="mb-8">
   <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
     <span class="w-1.5 h-5 bg-brand-500 rounded"></span>{{ g.sub.name }}
-    <span class="text-sm font-normal text-slate-400">{{ g.reports|length }} 期</span>
+    <span class="text-sm font-normal text-slate-400">{{ g.total }} 期</span>
   </h2>
   {% if g.reports %}
   <div class="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
     {% for r in g.reports %}
-    <a href="{{ base }}/report/{{ r.id }}" class="flex items-center justify-between px-5 py-3 hover:bg-slate-50">
-      <div>
-        <div class="font-medium text-sm">{{ r.created_at[:10] }} 报告 <span class="text-slate-400 font-normal">#{{ r.id }}</span></div>
-        <div class="text-xs text-slate-400 mt-0.5">窗口 {{ r.period_start[:10] }} ~ {{ r.period_end[:10] }}</div>
-      </div>
-      <div class="text-sm text-slate-500">{{ r.count }} 篇 <span class="text-slate-300">→</span></div>
-    </a>
+    <div class="flex items-center gap-2 px-5 py-3 hover:bg-slate-50 group">
+      <a href="{{ base }}/report/{{ r.id }}" class="flex items-center justify-between flex-1 min-w-0">
+        <div>
+          <div class="font-medium text-sm">{{ r.created_at[:10] }} 报告 <span class="text-slate-400 font-normal">#{{ r.id }}</span></div>
+          <div class="text-xs text-slate-400 mt-0.5">窗口 {{ r.period_start[:10] }} ~ {{ r.period_end[:10] }}</div>
+        </div>
+        <div class="text-sm text-slate-500">{{ r.count }} 篇 <span class="text-slate-300">→</span></div>
+      </a>
+      <button data-report-del="{{ r.id }}" title="删除这期报告" aria-label="删除这期报告"
+              class="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-sm text-slate-300 hover:text-rose-500 hover:bg-rose-50 opacity-0 group-hover:opacity-100 transition-opacity">🗑️</button>
+    </div>
     {% endfor %}
   </div>
+  {% if g.pages > 1 %}
+  <div class="flex flex-wrap items-center justify-center gap-1.5 mt-2 text-sm">
+    <a href="{{ g.prev_url }}" class="px-3 py-1 rounded-lg border {{ 'opacity-40 pointer-events-none' if g.page <= 1 else 'border-slate-200 bg-white hover:bg-slate-50' }}">‹ 上一页</a>
+    {% for n in g.page_nums %}
+    {% if n == '…' %}
+    <span class="px-1 text-slate-400">…</span>
+    {% else %}
+    <a href="{{ g.page_urls[n] }}" class="w-8 h-8 flex items-center justify-center rounded-lg border {{ 'bg-brand-600 text-white border-brand-600' if n == g.page else 'border-slate-200 bg-white hover:bg-slate-50' }}">{{ n }}</a>
+    {% endif %}
+    {% endfor %}
+    <a href="{{ g.next_url }}" class="px-3 py-1 rounded-lg border {{ 'opacity-40 pointer-events-none' if g.page >= g.pages else 'border-slate-200 bg-white hover:bg-slate-50' }}">下一页 ›</a>
+  </div>
+  {% endif %}
   {% else %}
   <div class="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-400">暂无报告</div>
   {% endif %}
